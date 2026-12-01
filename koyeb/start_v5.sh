@@ -807,6 +807,20 @@ http {
         }
 
 
+        
+        # =========================================================
+        # 网络链路诊断（临时测试）
+        # =========================================================
+
+        location = /debug-network {
+            access_log off;
+            default_type text/plain;
+            add_header Cache-Control "no-store" always;
+
+            return 200 "=== Nginx Connection ===\nscheme: $scheme\nserver_addr: $server_addr\nserver_port: $server_port\nremote_addr: $remote_addr\nremote_port: $remote_port\nserver_protocol: $server_protocol\nssl_protocol: $ssl_protocol\nssl_cipher: $ssl_cipher\n\n=== HTTP Headers ===\nhost: $http_host\nforwarded: $http_forwarded\nx_real_ip: $http_x_real_ip\nx_forwarded_for: $http_x_forwarded_for\nx_forwarded_proto: $http_x_forwarded_proto\nx_forwarded_port: $http_x_forwarded_port\nx_forwarded_host: $http_x_forwarded_host\n\n=== Cloudflare ===\ncf_ray: $http_cf_ray\ncf_visitor: $http_cf_visitor\ncf_connecting_ip: $http_cf_connecting_ip\ncf_ipcountry: $http_cf_ipcountry\ncdn_loop: $http_cdn_loop\n\n=== Envoy ===\nx_envoy_external_address: $http_x_envoy_external_address\nx_envoy_internal: $http_x_envoy_internal\nx_envoy_original_proto: $http_x_envoy_original_proto\nx_request_id: $http_x_request_id\n";
+        }
+
+
         # =========================================================
         # Xray WebSocket
         # =========================================================
