@@ -6,7 +6,7 @@
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-echo "start_v5 20261123 cf gemini"
+echo "start_v5 20261203 log"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -691,7 +691,9 @@ EOF
 cat << EOF > /etc/xray/confs/log.json
 {
     "log": {
-        "loglevel": "error"
+        "loglevel": "warning",
+        "access": "none",
+        "error": "/var/log/xray/error.log"
     }
 }
 EOF
