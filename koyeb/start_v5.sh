@@ -403,24 +403,7 @@ EOF
 
 fi
 
-# geo文件
-cat << EOF > /etc/xray/confs/geodata.json
-{
-  "geodata": {
-    "cron": "0 4 * * *",
-    "assets": [
-      {
-        "url": "https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip-lite.dat.gz",
-        "file": "geoip.dat"
-      },
-      {
-        "url": "https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geosite.dat.gz",
-        "file": "geosite.dat"
-      }
-    ]
-  }
-}
-EOF
+
 
 # 入站文件
 cat << EOF > /etc/xray/confs/inbounds.json
