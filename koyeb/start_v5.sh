@@ -524,6 +524,12 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "wsSettings": {
                     "path": "/ws2cf"
                 }
+            },
+            "sniffing": {
+                "enabled": true,
+                "destOverride": ["http", "tls", "quic"],
+                "metadataOnly": false,
+                "routeOnly": true
             }
         },
         {
@@ -602,6 +608,12 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/xhttp2cf",
                     "mode": "auto"
                 }
+            },
+            "sniffing": {
+                "enabled": true,
+                "destOverride": ["http", "tls", "quic"],
+                "metadataOnly": false,
+                "routeOnly": true
             }
         },
         {
@@ -682,6 +694,12 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/enc2cf",
                     "mode": "auto"
                 }
+            },
+            "sniffing": {
+                "enabled": true,
+                "destOverride": ["http", "tls", "quic"],
+                "metadataOnly": false,
+                "routeOnly": true
             }
         }
     ]
@@ -692,7 +710,7 @@ EOF
 cat << EOF > /etc/xray/confs/log.json
 {
     "log": {
-        "logLevel": "warning",
+        "logLevel": "error",
         "access": "none",
         "error": "/var/log/xray/error.log"
     }
