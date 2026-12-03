@@ -73,6 +73,7 @@ mv /xray/xray /usr/local/bin/xray
 chmod +x /usr/local/bin/xray
 
 mkdir -p /etc/xray/confs
+mkdir -p /var/log/xray
 export XRAY_LOCATION_ASSET=/etc/xray/confs
 mv /xray/geoip.dat /etc/xray/confs/geoip.dat
 mv /xray/geosite.dat /etc/xray/confs/geosite.dat
@@ -691,7 +692,7 @@ EOF
 cat << EOF > /etc/xray/confs/log.json
 {
     "log": {
-        "loglevel": "warning",
+        "logLevel": "warning",
         "access": "none",
         "error": "/var/log/xray/error.log"
     }
