@@ -453,6 +453,9 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "network": "ws",
                 "wsSettings": {
                     "path": "/ws"
+                },
+                  "sockopt": {
+                    "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
             "sniffing": {
@@ -506,6 +509,9 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "network": "ws",
                 "wsSettings": {
                     "path": "/ws2cf"
+                },
+                  "sockopt": {
+                    "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
             "sniffing": {
@@ -548,6 +554,9 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "xhttpSettings": {
                     "path": "/xhttp",
                     "mode": "auto"
+                },
+                  "sockopt": {
+                    "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
             "sniffing": {
@@ -590,6 +599,9 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "xhttpSettings": {
                     "path": "/xhttp2cf",
                     "mode": "auto"
+                },
+                  "sockopt": {
+                    "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
             "sniffing": {
@@ -633,6 +645,9 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "xhttpSettings": {
                     "path": "/enc",
                     "mode": "auto"
+                },
+                  "sockopt": {
+                    "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
             "sniffing": {
@@ -676,6 +691,9 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "xhttpSettings": {
                     "path": "/enc2cf",
                     "mode": "auto"
+                },
+                  "sockopt": {
+                    "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
             "sniffing": {
