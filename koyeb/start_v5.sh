@@ -6,7 +6,7 @@
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-echo "start_v5 20261203 log"
+echo "start_v5 20261205 wg keepalive 25"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -390,6 +390,7 @@ EOF
                     {
                     "publicKey": "$public_key",
                     "allowedIPs": [ $allowed_ips ],
+                    "keepAlive": 25,
                     "endpoint": "162.159.192.1:2408"
                     }
                 ],
