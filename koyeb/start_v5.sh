@@ -6,7 +6,7 @@
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-echo "start_v5 20261205 wg keepalive 25"
+echo "start_v5 20261205 wg cf fallback"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -223,6 +223,8 @@ main() {
     fi
 }
 
+# 增加 WG 注册状态变量
+WG_ENABLED=0
 main "$@"
 
 # ========== 写入xray
@@ -282,6 +284,20 @@ if [ -z "$private_key" ] \
 }
 EOF
 
+    # 观测文件
+    cat << EOF > /etc/xray/confs/observatory.json
+{
+    "observatory": {
+        "subjectSelector": [
+            "cf"
+        ],
+        "probeUrl": "http://www.gstatic.com/generate_204",
+        "probeInterval": "5m",
+        "enableConcurrency": true
+    }
+}
+EOF
+
     # 路由文件
     cat << EOF > /etc/xray/confs/routing.json
 {
@@ -293,11 +309,18 @@ EOF
                     "domain:fcc.gov",
                     "geosite:google-gemini"
                 ],
-                "outboundTag": "cf"
+                "balancerTag": "cf_fallback"
             },
             {
                 "ip": ["geoip:cn"],
-                "outboundTag": "cf"
+                "balancerTag": "cf_fallback"
+            }
+        ],
+        "balancers": [
+            {
+                "tag": "cf_fallback",
+                "selector": ["cf"],
+                "fallbackTag": "direct"
             }
         ]
     }
@@ -306,39 +329,7 @@ EOF
 
 else
     echo "注册warp 成功"
-
-    # 路由文件
-    cat << EOF > /etc/xray/confs/routing.json
-{
-    "routing": {
-        "domainStrategy": "AsIs",
-        "rules": [
-            {
-                "inboundTag": ["vless_ws","vless_xhttp","vless_enc_xhttp"],
-                "domain": [
-                    "domain:fcc.gov",
-                    "geosite:google-gemini"
-                ],
-                "outboundTag": "cf"
-            },
-            {
-                "inboundTag": ["vless_ws","vless_xhttp","vless_enc_xhttp"],
-                "ip": ["geoip:cn"],
-                "outboundTag": "cf"
-            },
-            {
-                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf"],
-                "ip": ["geoip:cloudflare"],
-                "outboundTag": "wg"
-            },
-            {
-                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf"],
-                "outboundTag": "cf"
-            }
-        ]
-    }
-}
-EOF
+    WG_ENABLED=1
 
     # wg出站文件
     cat << EOF > /etc/xray/confs/outbounds.json
@@ -402,14 +393,92 @@ EOF
 }
 EOF
 
+    # wg观测文件
+    cat << EOF > /etc/xray/confs/observatory.json
+{
+    "observatory": {
+        "subjectSelector": [
+            "cf",
+            "wg"
+        ],
+        "probeUrl": "http://www.gstatic.com/generate_204",
+        "probeInterval": "5m",
+        "enableConcurrency": true
+    }
+}
+EOF
+
+    # wg路由文件
+    cat << EOF > /etc/xray/confs/routing.json
+{
+    "routing": {
+        "domainStrategy": "AsIs",
+        "rules": [
+            {
+                "inboundTag": ["in-socks"],
+                "outboundTag": "wg"
+            },
+            {
+                "inboundTag": ["vless_ws","vless_xhttp","vless_enc_xhttp"],
+                "domain": [
+                    "domain:fcc.gov",
+                    "geosite:google-gemini"
+                ],
+                "balancerTag": "cf_fallback"
+            },
+            {
+                "inboundTag": ["vless_ws","vless_xhttp","vless_enc_xhttp"],
+                "ip": ["geoip:cn"],
+                "balancerTag": "cf_fallback"
+            },
+            {
+                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf"],
+                "ip": ["geoip:cloudflare"],
+                "balancerTag": "wg_fallback"
+            },
+            {
+                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf"],
+                "balancerTag": "cf_fallback"
+            }
+        ],
+        "balancers": [
+            {
+                "tag": "cf_fallback",
+                "selector": ["cf"],
+                "fallbackTag": "direct"
+            },
+            {
+                "tag": "wg_fallback",
+                "selector": ["wg"],
+                "fallbackTag": "direct"
+            }
+        ]
+    }
+}
+EOF
+
 fi
-
-
 
 # 入站文件
 cat << EOF > /etc/xray/confs/inbounds.json
 {
     "inbounds": [
+        {
+            "tag": "in-socks",
+            "port": 10808,
+            "listen": "127.0.0.1",
+            "protocol": "socks",
+            "settings": {
+                "udp": true,
+                "ip": "127.0.0.1"
+            },
+            "sniffing": {
+                "enabled": true,
+                "destOverride": ["http", "tls", "quic"],
+                "metadataOnly": false,
+                "routeOnly": true
+            }
+        },
         {
             "tag": "vless_ws",
             "listen": "127.0.0.1",
@@ -455,7 +524,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "wsSettings": {
                     "path": "/ws"
                 },
-                  "sockopt": {
+                "sockopt": {
                     "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
@@ -511,7 +580,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                 "wsSettings": {
                     "path": "/ws2cf"
                 },
-                  "sockopt": {
+                "sockopt": {
                     "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
@@ -556,7 +625,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/xhttp",
                     "mode": "auto"
                 },
-                  "sockopt": {
+                "sockopt": {
                     "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
@@ -601,7 +670,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/xhttp2cf",
                     "mode": "auto"
                 },
-                  "sockopt": {
+                "sockopt": {
                     "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
@@ -647,7 +716,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/enc",
                     "mode": "auto"
                 },
-                  "sockopt": {
+                "sockopt": {
                     "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
@@ -693,7 +762,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/enc2cf",
                     "mode": "auto"
                 },
-                  "sockopt": {
+                "sockopt": {
                     "trustedXForwardedFor": ["127.0.0.1"]
                 }
             },
@@ -718,6 +787,318 @@ cat << EOF > /etc/xray/confs/log.json
     }
 }
 EOF
+
+# ============================================================
+# WG -> Cloudflare HTTPS 连通性检测
+# ============================================================
+
+cat << 'WG_CHECK_EOF' > /usr/local/bin/check_wg_cf.sh
+#!/bin/sh
+
+# ============================================================
+# WG -> Cloudflare HTTPS 检测
+# 连续两次传输失败后，自动重启 Xray
+# ============================================================
+
+SOCKS_PROXY="socks5h://127.0.0.1:10808"
+TEST_URL="https://api.cloudflare.com/client/v4/ips"
+
+CONNECT_TIMEOUT=5
+MAX_TIME=15
+RETRY_DELAY=5
+
+LOG_FILE="/var/log/xray/wg_cf_probe.log"
+
+# 防止检测任务并发
+LOCK_DIR="/tmp/wg_cf_check.lock"
+
+# 重启冷却时间：15分钟
+RESTART_STAMP="/tmp/wg_cf_last_restart"
+RESTART_COOLDOWN=900
+
+mkdir -p /var/log/xray || exit 1
+
+log() {
+    printf '%s %s\n' \
+        "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+        "$*" >> "$LOG_FILE"
+}
+
+# 获取执行锁
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    exit 0
+fi
+
+BODY_FILE=""
+ERR_FILE=""
+
+cleanup() {
+    [ -n "$BODY_FILE" ] && rm -f "$BODY_FILE"
+    [ -n "$ERR_FILE" ] && rm -f "$ERR_FILE"
+    rmdir "$LOCK_DIR" 2>/dev/null || true
+}
+
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# 日志超过1MB时轮换
+if [ -f "$LOG_FILE" ]; then
+    LOG_SIZE=$(wc -c < "$LOG_FILE" | tr -d ' ')
+
+    case "$LOG_SIZE" in
+        ''|*[!0-9]*) LOG_SIZE=0 ;;
+    esac
+
+    if [ "$LOG_SIZE" -ge 1048576 ]; then
+        mv -f "$LOG_FILE" "$LOG_FILE.1"
+    fi
+fi
+
+BODY_FILE=$(mktemp /tmp/wg-cf-body.XXXXXX) || {
+    log "ERROR cannot create body temp file"
+    exit 1
+}
+
+ERR_FILE=$(mktemp /tmp/wg-cf-error.XXXXXX) || {
+    log "ERROR cannot create error temp file"
+    exit 1
+}
+
+# ============================================================
+# 单次检测
+# ============================================================
+
+run_probe() {
+
+    : > "$BODY_FILE"
+    : > "$ERR_FILE"
+
+    CURL_META=$(
+        curl --silent --show-error \
+            --proxy "$SOCKS_PROXY" \
+            --noproxy "" \
+            --connect-timeout "$CONNECT_TIMEOUT" \
+            --max-time "$MAX_TIME" \
+            --output "$BODY_FILE" \
+            --write-out '%{http_code}|%{time_total}' \
+            "$TEST_URL" \
+            2>"$ERR_FILE"
+    )
+
+    CURL_RC=$?
+
+    HTTP_CODE=${CURL_META%%|*}
+    TOTAL_TIME=${CURL_META#*|}
+
+    BODY_PREVIEW=$(head -c 220 "$BODY_FILE" | tr -d '\r\n')
+    CURL_ERROR=$(head -c 160 "$ERR_FILE" | tr -d '\r\n')
+
+    # 没有取得 HTTP 响应
+    if [ "$CURL_RC" -ne 0 ] \
+        || [ -z "$HTTP_CODE" ] \
+        || [ "$HTTP_CODE" = "000" ]; then
+
+        PROBE_STATE="TRANSPORT_FAIL"
+        return 1
+    fi
+
+    # HTTP 2xx 且 Cloudflare API 返回 success=true
+    case "$HTTP_CODE" in
+        2[0-9][0-9])
+
+            if grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "$BODY_FILE"; then
+                PROBE_STATE="OK"
+                return 0
+            fi
+            ;;
+    esac
+
+    # 收到了 HTTP 响应，但 API 返回异常
+    PROBE_STATE="API_RESPONSE_FAIL"
+    return 2
+}
+
+# ============================================================
+# 重启 Xray
+# ============================================================
+
+restart_xray() {
+
+    NOW_EPOCH=$(date +%s)
+
+    LAST_RESTART=0
+
+    if [ -f "$RESTART_STAMP" ]; then
+        LAST_RESTART=$(cat "$RESTART_STAMP")
+    fi
+
+    case "$LAST_RESTART" in
+        ''|*[!0-9]*) LAST_RESTART=0 ;;
+    esac
+
+    # 15分钟冷却，防止反复重启
+    if [ "$LAST_RESTART" -gt 0 ]; then
+
+        ELAPSED=$((NOW_EPOCH - LAST_RESTART))
+
+        if [ "$ELAPSED" -ge 0 ] \
+            && [ "$ELAPSED" -lt "$RESTART_COOLDOWN" ]; then
+
+            log "RESTART_SKIPPED cooldown=${ELAPSED}s"
+            return 1
+        fi
+    fi
+
+    printf '%s\n' "$NOW_EPOCH" > "$RESTART_STAMP"
+
+    log "ACTION restarting Xray"
+
+    # 获取 Xray PID
+    XRAY_PIDS=$(pgrep -x "/usr/local/bin/xray" 2>/dev/null || true)
+
+    # 优雅停止
+    if [ -n "$XRAY_PIDS" ]; then
+
+        for PID in $XRAY_PIDS; do
+            kill -TERM "$PID" 2>/dev/null || true
+        done
+
+        # 最多等待10秒
+        i=0
+
+        while [ "$i" -lt 10 ]; do
+
+            if ! pgrep -x "/usr/local/bin/xray" >/dev/null 2>&1; then
+                break
+            fi
+
+            sleep 1
+            i=$((i + 1))
+        done
+
+        # 仍未退出才强制结束
+        XRAY_PIDS=$(pgrep -x "/usr/local/bin/xray" 2>/dev/null || true)
+
+        if [ -n "$XRAY_PIDS" ]; then
+
+            for PID in $XRAY_PIDS; do
+                kill -KILL "$PID" 2>/dev/null || true
+            done
+
+            sleep 1
+        fi
+    fi
+
+    # 确认旧进程已经退出
+    if pgrep -x "/usr/local/bin/xray" >/dev/null 2>&1; then
+        log "RESTART_FAILED old Xray process still exists"
+        return 1
+    fi
+
+    # 启动 Xray
+    XRAY_LOCATION_ASSET=/etc/xray/confs \
+        nohup /usr/local/bin/xray run \
+        -confdir /etc/xray/confs/ \
+        >/dev/null 2>&1 &
+
+    sleep 2
+
+    if pgrep -x "/usr/local/bin/xray" >/dev/null 2>&1; then
+
+        log "RESTART_OK Xray process started"
+        return 0
+
+    else
+
+        log "RESTART_FAILED Xray process did not start"
+        return 1
+
+    fi
+}
+
+# ============================================================
+# 第一次检测
+# ============================================================
+
+run_probe
+
+if [ "$PROBE_STATE" = "OK" ]; then
+
+    log "OK http=$HTTP_CODE time=${TOTAL_TIME}s body=$BODY_PREVIEW"
+    exit 0
+
+fi
+
+if [ "$PROBE_STATE" = "API_RESPONSE_FAIL" ]; then
+
+    log "API_RESPONSE_FAIL http=$HTTP_CODE time=${TOTAL_TIME}s body=$BODY_PREVIEW; WG transport reachable, no restart"
+    exit 2
+
+fi
+
+log "WARN transport failure rc=$CURL_RC http=${HTTP_CODE:-000} error=$CURL_ERROR"
+
+# ============================================================
+# 第二次确认
+# ============================================================
+
+sleep "$RETRY_DELAY"
+
+run_probe
+
+if [ "$PROBE_STATE" = "OK" ]; then
+
+    log "RECOVERED_AFTER_RETRY http=$HTTP_CODE time=${TOTAL_TIME}s"
+    exit 0
+
+fi
+
+if [ "$PROBE_STATE" = "API_RESPONSE_FAIL" ]; then
+
+    log "API_RESPONSE_FAIL_ON_RETRY http=$HTTP_CODE body=$BODY_PREVIEW; WG transport reachable, no restart"
+    exit 2
+
+fi
+
+log "CONFIRMED transport failure after two attempts"
+
+# ============================================================
+# 确认故障后重启 Xray
+# ============================================================
+
+if ! restart_xray; then
+    exit 1
+fi
+
+# ============================================================
+# 重启后再次检测
+# ============================================================
+
+sleep 3
+
+run_probe
+
+if [ "$PROBE_STATE" = "OK" ]; then
+
+    log "RECOVERED_AFTER_RESTART http=$HTTP_CODE time=${TOTAL_TIME}s"
+    exit 0
+
+fi
+
+if [ "$PROBE_STATE" = "API_RESPONSE_FAIL" ]; then
+
+    log "Xray restarted; HTTP response received but API failed http=$HTTP_CODE body=$BODY_PREVIEW"
+    exit 2
+
+fi
+
+log "STILL_FAILED_AFTER_RESTART rc=$CURL_RC http=${HTTP_CODE:-000} error=$CURL_ERROR"
+
+exit 1
+
+WG_CHECK_EOF
+
+chmod 700 /usr/local/bin/check_wg_cf.sh
 
 # ========== 安装cfd
 echo "安装cfd"
@@ -1101,22 +1482,35 @@ EOF
 # ========== 定时任务写入 /etc/crontabs/root
 cat << EOF > /etc/crontabs/root
 
-*/5 * * * pgrep -f "nginx: master process" > /dev/null || nginx -c /etc/nginx/nginx.conf
+*/5 * * * * pgrep -f "nginx: master process" > /dev/null || nginx -c /etc/nginx/nginx.conf
 
-*/5 * * * pgrep -x "/usr/local/bin/cloudflared" > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol auto --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
+*/5 * * * * pgrep -x "/usr/local/bin/cloudflared" > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol auto --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
 
-*/5 * * * pgrep -x "/usr/local/bin/xray" > /dev/null || XRAY_LOCATION_ASSET=/etc/xray/confs nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
+*/5 * * * * pgrep -x "/usr/local/bin/xray" > /dev/null || XRAY_LOCATION_ASSET=/etc/xray/confs nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
 
-*/5 * * * pgrep -x "/usr/local/bin/realm" > /dev/null || /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
+*/5 * * * * pgrep -x "/usr/local/bin/realm" > /dev/null || /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
 
-*/15 * * * curl -fsSL --max-time 20 "https://$KOYEB_PUBLIC_DOMAIN/healthz" > keep_alive.log
+*/15 * * * * curl -fsSL --max-time 20 "https://$KOYEB_PUBLIC_DOMAIN/healthz" > keep_alive.log
 
 EOF
+
+# WARP WG 连通性检测，每5分钟一次
+if [ "$WG_ENABLED" = "1" ]; then
+    echo "2-59/5 * * * * /usr/local/bin/check_wg_cf.sh" >> /etc/crontabs/root
+fi
 
 # ========== 启动
 # 清理
 apk del jq unzip wireguard-tools
 # apk cache clean
+# ============================================================
+# 清理上次运行遗留的临时状态
+# 必须在启动后台任务和 crond 之前执行
+# ============================================================
+rm -rf /tmp/wg_cf_check.lock
+rm -f /tmp/wg_cf_last_restart
+rm -f /tmp/wg-cf-body.*
+rm -f /tmp/wg-cf-error.*
 
 echo "后台启动nginx docker registry proxy"
 nginx -c /etc/nginx/nginx.conf
