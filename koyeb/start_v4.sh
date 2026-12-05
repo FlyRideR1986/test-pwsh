@@ -6,7 +6,6 @@
 
 echo "start_v4 20261121 cn go wg"
 
-
 # ============================================================
 # [网络性能优化] Go 并行度
 #
@@ -27,9 +26,6 @@ echo "start_v4 20261121 cn go wg"
 # 如果外部已经显式指定 GOMAXPROCS，则尊重外部值。
 # ============================================================
 # export GOMAXPROCS="${GOMAXPROCS:-1}"
-
-
-
 
 # 16个默认uuid列
 uuid0="00000000-0000-0000-0000-000000000000"
@@ -132,7 +128,10 @@ register_warp() {
         -H 'Content-Type: application/json' \
         --data "$payload" \
         -o "$tmp_json" \
-        || { echo "WARP registration request failed" >&2; return 1; }
+        || {
+            echo "WARP registration request failed" >&2
+            return 1
+        }
 
     jq -e '
         (.config.client_id // "" | length > 0) and

@@ -1,7 +1,5 @@
 #!/bin/sh
 
-
-
 # 从环境变量中获取 CLOUDFLARED_TOKEN，如果没有则退出脚本
 : "${CLOUDFLARED_TOKEN:?missing CLOUDFLARED_TOKEN}"
 
@@ -27,19 +25,11 @@ uuidf="ffffffff-ffff-ffff-ffff-ffffffffffff"
 # decryption="mlkem768x25519plus.native.600s.YpQG-Oct_pBDuMd0HvPhMaH_JMsq1qJjkLEHyDaGuu9sy3kIe5EOKIZPrGahoqLtTRdCZRXWM8RkxMTqLP2Obw"
 # encryption="mlkem768x25519plus.native.0rtt.yxqHhit6BVJpAHcvHisZ7DG8ctVXLPSFiotDrxmK18acqOYn4Mk8xZi4iqFnhQFLxUME-ZoMe9dc2LZW9nahmrvIu2xYAya5ZgYrgCox-LhIC6OZeym1FWitQ9NIz8MkPYoYTrMaXlKGozfLInknX7E4vPyRrhR7S2Gul4kuT6aUj2JiSSJZPVAtXGuwexA0cNjOUqF6Z7AYNSkojcF2aSJxm5hoaAFRIbEQqvqy5iib8FJRyCvHNqAFnVjFPzo8ZjMaNCgdoWTOUPkbsUaYlqewwJSUfAOneOwOxpcuRAIZKGZkYQLKtfHNUKknSAWKD9FdAgKUxVE8vKuzSRTKnMW2MJIkFNepeNWvwnQq2inF7_O0-nyq7KR1nVVv29ShM-w9UEWFOTBoD7AY8INlLtaddskjl_ci6odvJCalyueuAGlwZTmqjBicl9BNMJgCI2JSbKV9CpaTXXuZLnaLO0xHNZe20IkhcCiIsRAi-1JctKUXXtwoFDCd6HwRmutFsSgkStCwjvpDMSo7Jrksvqp9I_R1CQgf0ACBkhDAiYYjeLmxidNSutAz3TBhQVI5xkS1dPya-SUg2GCGRwsTxZzDlUeksEyW64kN9FOoTwYPNKeST5NJyPEOS0S_UPu7HDwOmkC4_VdOu_NhgbcfUCbC56tsUyuJSTq_PuQJhexIItiod1mhWPBNd1miKzpWXBgAF_Jx1uoGr3CANoefxZepTGssNoKwClgTQlihmbI_7Qt72rdjvWEkVZYw89rEq3d1dYBQ4RuMMspOk-dyaekyBLB3uhEATdZSONIz1Tq1zPYYQ5w92MmH68QL96uuUKLOI0Cpvui_r3cF5SQVwsqjJNnHG_lVtcuilUxoipsfPqGoZ3RP1ThfFZwU9KnPUkW5_kg0bjpYkkFmeDgXXBxntKCVOOFn0QufCfJQyXMxdykFDct_Vrsc_iAPPIOyDmZ4bNh9iuHID6C3I1touXd2jEN3JugCvPLD2yGIAxeemDFaEWuDy3MDdthyQHxKgPmyziMulXug1-mWzihRL6GUsaLA3ffMJ4UPH3y3y9wzXSGnnpSIFPvO3YmL4bAV4ETEtuWnM3J-rGsMOCG36BhfRQVvlTBxqyFRFgzLMlGi5LY2plxV1spUaNsc0aaGCwwvTpp67tCaz7KEOniCFcA8LzZP7ummtdMohxq2N3Rty5dL14SC91i9ZQg7_wijylSTT3zFyWZONLF-Nve3eoO35VZsM2PEjmN2EtCYPYkXB8JW26GOJCVBihtTiIN4dxAcWRJWciNzTMMIxecJnDZ271VLFPJHMMMG1XbDIBvIFOIqy1g-CiRtBmFujPQWvOHPGrtHuSN5iPG3eSCM20NeM_ymWflkCuVz6MQ4YaRPS8IqwtB1kIBUDYJUxxC93spp-NB1TJlvzaLOYshoHqJuSUSx8akMAciG1SbDelhWLaWuN7LCxmtn8PJ3ooqX-iSjwyrJsftMBDoka4sI_CCINAIHWlwlsapr1dFVGYcwzddSFxgNFOyRmeIOmBkPnoN65ADF6ACDC0AbTxNhYepTmsM-Wxc2yM67bhLbVf4"
 
-
-
-
-
 # ========== 安装curl jq unzip nginx wireguard-tools ca-certificates
 echo "安装curl jq unzip nginx wireguard-tools ca-certificates"
 
 apk add --no-cache curl jq unzip nginx wireguard-tools ca-certificates
 update-ca-certificates
-
-
-
-
 
 # ========== 安装xray
 echo "安装xray"
@@ -58,10 +48,6 @@ chmod +x /usr/local/bin/xray
 
 rm -rf /xray
 
-
-
-
-
 # ========== warp-reg.sh for apline
 echo "warp-reg.sh注册warp"
 
@@ -75,7 +61,7 @@ err() {
 }
 
 need_cmd() {
-    command -v "$1" >/dev/null 2>&1 || err "missing command: $1"
+    command -v "$1" > /dev/null 2>&1 || err "missing command: $1"
 }
 
 check_deps() {
@@ -101,10 +87,11 @@ register_warp() {
     tmp_json=$(mktemp)
     trap 'rm -f "$tmp_json"' EXIT INT TERM
 
-    payload=$(jq -cn \
-        --arg key "$public_key_client" \
-        --arg tos "$(utc_now)" \
-        '{key:$key,tos:$tos}'
+    payload=$(
+        jq -cn \
+            --arg key "$public_key_client" \
+            --arg tos "$(utc_now)" \
+            '{key:$key,tos:$tos}'
     ) || err 'failed to build registration payload'
 
     curl -fsSL --tlsv1.3 -X POST "$API_URL" \
@@ -119,7 +106,7 @@ register_warp() {
         (.config.peers[0].public_key // "" | length > 0) and
         (.config.peers[0].endpoint.v4 // "" | length > 0) and
         (.config.interface.addresses.v4 // "" | length > 0)
-    ' "$tmp_json" >/dev/null || {
+    ' "$tmp_json" > /dev/null || {
         cat "$tmp_json" >&2
         err 'unexpected WARP registration response'
     }
@@ -170,10 +157,11 @@ assign_warp_vars() {
 
     reserved_str=$(jq -r '.config.client_id // empty' "$tmp_json")
 
-    reserved=$(printf '%s' "$reserved_str" \
-        | base64 -d 2>/dev/null \
-        | od -An -tu1 -v \
-        | awk '
+    reserved=$(
+        printf '%s' "$reserved_str" \
+            | base64 -d 2> /dev/null \
+            | od -An -tu1 -v \
+            | awk '
             NF {
                 for (i = 1; i <= NF; i++) {
                     printf "%s%s", sep, $i
@@ -197,25 +185,21 @@ main() {
 
 main "$@"
 
-
-
-
-
 # ========== 写入xray
 echo "写入xray"
 
 mkdir -p /etc/xray/confs
 
-if [ -z "$private_key" ] || \
-    [ -z "$addresses" ] || \
-    [ -z "$public_key" ] || \
-    [ -z "$allowed_ips" ] || \
-    [ -z "$reserved" ] || \
-    [ -z "$mtu" ]; then
+if [ -z "$private_key" ] \
+    || [ -z "$addresses" ] \
+    || [ -z "$public_key" ] \
+    || [ -z "$allowed_ips" ] \
+    || [ -z "$reserved" ] \
+    || [ -z "$mtu" ]; then
     echo "注册warp 失败"
 
-# 出站文件
-cat <<EOF > /etc/xray/confs/outbounds.json
+    # 出站文件
+    cat << EOF > /etc/xray/confs/outbounds.json
 {
     "outbounds": [
         {
@@ -229,8 +213,8 @@ EOF
 else
     echo "注册warp 成功"
 
-# 路由文件
-cat <<EOF > /etc/xray/confs/routing.json
+    # 路由文件
+    cat << EOF > /etc/xray/confs/routing.json
 {
     "routing": {
         "rules": [
@@ -243,8 +227,8 @@ cat <<EOF > /etc/xray/confs/routing.json
 }
 EOF
 
-# wg出站文件
-cat <<EOF > /etc/xray/confs/outbounds.json
+    # wg出站文件
+    cat << EOF > /etc/xray/confs/outbounds.json
 {
     "outbounds": [
         {
@@ -275,7 +259,7 @@ EOF
 fi
 
 # 入站文件
-cat <<EOF > /etc/xray/confs/inbounds.json
+cat << EOF > /etc/xray/confs/inbounds.json
 {
     "inbounds": [
         {
@@ -449,7 +433,7 @@ cat <<EOF > /etc/xray/confs/inbounds.json
 EOF
 
 # log文件
-cat <<EOF > /etc/xray/confs/log.json
+cat << EOF > /etc/xray/confs/log.json
 {
     "log": {
         "loglevel": "error"
@@ -457,24 +441,17 @@ cat <<EOF > /etc/xray/confs/log.json
 }
 EOF
 
-
-
-
 # ========== 安装cfd
 echo "安装cfd"
 curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
 chmod +x /usr/local/bin/cloudflared
-
-
-
-
 
 # ========== Docker Hub 反代
 echo "写入 docker registry 反代 nginx 配置"
 
 mkdir -p /run/nginx /var/lib/nginx/tmp/client_body
 
-cat <<'EOF' > /etc/nginx/nginx.conf
+cat << 'EOF' > /etc/nginx/nginx.conf
 
 user nginx;
 worker_processes auto;
@@ -761,12 +738,8 @@ http {
 
 EOF
 
-
-
-
-
 # ========== 定时任务写入 /etc/crontabs/root
-cat <<EOF > /etc/crontabs/root
+cat << EOF > /etc/crontabs/root
 
 */5 * * * pgrep -x "/usr/local/bin/xray" > /dev/null || nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
 
@@ -777,10 +750,6 @@ cat <<EOF > /etc/crontabs/root
 */15 * * * curl -fsSL --max-time 20 "https://$KOYEB_PUBLIC_DOMAIN/healthz" > keep_alive.log
 
 EOF
-
-
-
-
 
 # ========== 启动
 # 清理
