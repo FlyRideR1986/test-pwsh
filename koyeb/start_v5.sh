@@ -525,7 +525,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/ws"
                 },
                 "sockopt": {
-                    "trustedXForwardedFor": ["127.0.0.1"]
+                    "trustedXForwardedFor": ["CF-Connecting-IP"]
                 }
             },
             "sniffing": {
@@ -581,7 +581,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "path": "/ws2cf"
                 },
                 "sockopt": {
-                    "trustedXForwardedFor": ["127.0.0.1"]
+                    "trustedXForwardedFor": ["CF-Connecting-IP"]
                 }
             },
             "sniffing": {
@@ -626,7 +626,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "mode": "auto"
                 },
                 "sockopt": {
-                    "trustedXForwardedFor": ["127.0.0.1"]
+                    "trustedXForwardedFor": ["CF-Connecting-IP"]
                 }
             },
             "sniffing": {
@@ -671,7 +671,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "mode": "auto"
                 },
                 "sockopt": {
-                    "trustedXForwardedFor": ["127.0.0.1"]
+                    "trustedXForwardedFor": ["CF-Connecting-IP"]
                 }
             },
             "sniffing": {
@@ -717,7 +717,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "mode": "auto"
                 },
                 "sockopt": {
-                    "trustedXForwardedFor": ["127.0.0.1"]
+                    "trustedXForwardedFor": ["CF-Connecting-IP"]
                 }
             },
             "sniffing": {
@@ -763,7 +763,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
                     "mode": "auto"
                 },
                 "sockopt": {
-                    "trustedXForwardedFor": ["127.0.0.1"]
+                    "trustedXForwardedFor": ["CF-Connecting-IP"]
                 }
             },
             "sniffing": {
