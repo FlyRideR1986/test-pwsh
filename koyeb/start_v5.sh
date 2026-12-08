@@ -6,7 +6,7 @@
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-echo "start_v5 20261208 gap change"
+echo "start_v5 20261209 cf http2"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -1484,7 +1484,7 @@ cat << EOF > /etc/crontabs/root
 
 */10 * * * * pgrep -f "nginx: master process" > /dev/null || nginx -c /etc/nginx/nginx.conf
 
-*/10 * * * * pgrep -x "/usr/local/bin/cloudflared" > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol auto --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
+*/10 * * * * pgrep -x "/usr/local/bin/cloudflared" > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol http2 --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
 
 */10 * * * * pgrep -x "/usr/local/bin/xray" > /dev/null || XRAY_LOCATION_ASSET=/etc/xray/confs nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
 
@@ -1516,7 +1516,7 @@ echo "后台启动nginx docker registry proxy"
 nginx -c /etc/nginx/nginx.conf
 
 echo "后台启动cloudflared"
-nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol auto --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
+nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol http2 --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
 
 echo "后台启动xray"
 nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
