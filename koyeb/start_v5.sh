@@ -1494,7 +1494,7 @@ cat << EOF > /etc/crontabs/root
 
 EOF
 
-# WARP WG 连通性检测，每5分钟一次
+# WARP WG 连通性检测，每2分钟一次
 if [ "$WG_ENABLED" = "1" ]; then
     echo "2-59/2 * * * * /usr/local/bin/check_wg_cf.sh" >> /etc/crontabs/root
 fi
