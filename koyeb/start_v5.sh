@@ -6,7 +6,7 @@
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-echo "start_v5 20261205 wg cf fallback"
+echo "start_v5 20261208 gap change"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -1482,13 +1482,13 @@ EOF
 # ========== 定时任务写入 /etc/crontabs/root
 cat << EOF > /etc/crontabs/root
 
-*/5 * * * * pgrep -f "nginx: master process" > /dev/null || nginx -c /etc/nginx/nginx.conf
+*/10 * * * * pgrep -f "nginx: master process" > /dev/null || nginx -c /etc/nginx/nginx.conf
 
-*/5 * * * * pgrep -x "/usr/local/bin/cloudflared" > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol auto --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
+*/10 * * * * pgrep -x "/usr/local/bin/cloudflared" > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol auto --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
 
-*/5 * * * * pgrep -x "/usr/local/bin/xray" > /dev/null || XRAY_LOCATION_ASSET=/etc/xray/confs nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
+*/10 * * * * pgrep -x "/usr/local/bin/xray" > /dev/null || XRAY_LOCATION_ASSET=/etc/xray/confs nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
 
-*/5 * * * * pgrep -x "/usr/local/bin/realm" > /dev/null || /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
+# */25 * * * * pgrep -x "/usr/local/bin/realm" > /dev/null || /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
 
 */15 * * * * curl -fsSL --max-time 20 "https://$KOYEB_PUBLIC_DOMAIN/healthz" > keep_alive.log
 
@@ -1496,7 +1496,7 @@ EOF
 
 # WARP WG 连通性检测，每5分钟一次
 if [ "$WG_ENABLED" = "1" ]; then
-    echo "2-59/5 * * * * /usr/local/bin/check_wg_cf.sh" >> /etc/crontabs/root
+    echo "2-59/2 * * * * /usr/local/bin/check_wg_cf.sh" >> /etc/crontabs/root
 fi
 
 # ========== 启动
@@ -1521,8 +1521,8 @@ nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol auto --lo
 echo "后台启动xray"
 nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ > /dev/null 2>&1 &
 
-echo "后台启动realm"
-nohup /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
+# echo "后台启动realm"
+# nohup /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
 
 echo "前台启动crond保活容器"
 crond -f
