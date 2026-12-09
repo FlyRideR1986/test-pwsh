@@ -1,5 +1,7 @@
 #!/bin/sh
 
+# 基于alpine容器的原始sh
+
 # 从环境变量中获取 CLOUDFLARED_TOKEN，如果没有则退出脚本
 : "${CLOUDFLARED_TOKEN:?missing CLOUDFLARED_TOKEN}"
 : "${REALM_TOKEN:?missing REALM_TOKEN}"
