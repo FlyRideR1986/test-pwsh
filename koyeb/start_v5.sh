@@ -27,7 +27,7 @@ echo "start_v5 20261209 cf http2"
 #
 # 如果外部已经显式指定 GOMAXPROCS，则尊重外部值。
 # ============================================================
-# export GOMAXPROCS="${GOMAXPROCS:-1}"
+export GOMAXPROCS="${GOMAXPROCS:-1}"
 
 # 16个默认uuid列
 uuid0="00000000-0000-0000-0000-000000000000"
