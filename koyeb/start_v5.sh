@@ -309,18 +309,11 @@ EOF
                     "domain:fcc.gov",
                     "geosite:google-gemini"
                 ],
-                "balancerTag": "cf_fallback"
+                "outboundTag": "cf"
             },
             {
                 "ip": ["geoip:cn"],
-                "balancerTag": "cf_fallback"
-            }
-        ],
-        "balancers": [
-            {
-                "tag": "cf_fallback",
-                "selector": ["cf"],
-                "fallbackTag": "direct"
+                "outboundTag": "cf"
             }
         ]
     }
@@ -419,17 +412,15 @@ EOF
                 "outboundTag": "wg"
             },
             {
-                "inboundTag": ["vless_ws","vless_xhttp","vless_enc_xhttp"],
                 "domain": [
                     "domain:fcc.gov",
                     "geosite:google-gemini"
                 ],
-                "balancerTag": "cf_fallback"
+                "outboundTag": "cf"
             },
             {
-                "inboundTag": ["vless_ws","vless_xhttp","vless_enc_xhttp"],
                 "ip": ["geoip:cn"],
-                "balancerTag": "cf_fallback"
+                "outboundTag": "cf"
             },
             {
                 "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf"],
