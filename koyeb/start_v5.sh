@@ -254,7 +254,7 @@ if [ -z "$private_key" ] \
             "tag": "cf",
             "protocol": "vless",
             "settings": {
-                "address": "$KOYEB_PUBLIC_DOMAIN",
+                "address": "$CF_SNI",
                 "port": 443,
                 "id": "$CF_UUID",
                 "encryption": "none"
@@ -338,7 +338,7 @@ else
             "tag": "cf",
             "protocol": "vless",
             "settings": {
-                "address": "$KOYEB_PUBLIC_DOMAIN",
+                "address": "$CF_SNI",
                 "port": 443,
                 "id": "$CF_UUID",
                 "encryption": "none"
