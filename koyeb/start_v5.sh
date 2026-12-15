@@ -8,7 +8,7 @@
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-echo "start_v5 20261209 cf http2"
+echo "start_v5 20261216 no wg"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -87,7 +87,7 @@ echo "warp-reg.sh注册warp"
 
 API_URL="${API_URL:-https://api.cloudflareclient.com/v0a2158/reg}"
 CF_CLIENT_VERSION="${CF_CLIENT_VERSION:-a-7.21-0721}"
-MTU="${MTU:-1200}"
+MTU="${MTU:-1280}"
 
 err() {
     printf >&2 'ERROR: %s\n' "$*"
@@ -227,7 +227,7 @@ main() {
 
 # 增加 WG 注册状态变量
 WG_ENABLED=0
-main "$@"
+# main "$@"
 
 # ========== 写入xray
 echo "写入xray"
