@@ -87,7 +87,7 @@ echo "warp-reg.sh注册warp"
 
 API_URL="${API_URL:-https://api.cloudflareclient.com/v0a2158/reg}"
 CF_CLIENT_VERSION="${CF_CLIENT_VERSION:-a-7.21-0721}"
-MTU="${MTU:-1280}"
+MTU="${MTU:-1200}"
 
 err() {
     printf >&2 'ERROR: %s\n' "$*"
