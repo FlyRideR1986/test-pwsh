@@ -8,7 +8,7 @@
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-echo "start_v5 20261209 cf http2"
+echo "start_v5 20261231 old geoip"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -77,8 +77,13 @@ chmod +x /usr/local/bin/xray
 mkdir -p /etc/xray/confs
 mkdir -p /var/log/xray
 export XRAY_LOCATION_ASSET=/etc/xray/confs
-mv /xray/geoip.dat /etc/xray/confs/geoip.dat
-mv /xray/geosite.dat /etc/xray/confs/geosite.dat
+
+# 下载传统 GeoIP 和 GeoSite
+GEOIP_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
+GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
+
+curl -fsSL "$GEOIP_URL" -o /etc/xray/confs/geoip.dat || exit 1
+curl -fsSL "$GEOSITE_URL" -o /etc/xray/confs/geosite.dat || exit 1
 
 rm -rf /xray
 
@@ -777,6 +782,25 @@ cat << EOF > /etc/xray/confs/log.json
         "logLevel": "error",
         "access": "none",
         "error": "/var/log/xray/error.log"
+    }
+}
+EOF
+
+# GeoIP 和 GeoSite 自动更新及热重载
+cat << EOF > /etc/xray/confs/geodata.json
+{
+    "geodata": {
+        "cron": "0 4 * * *",
+        "assets": [
+            {
+                "url": "$GEOIP_URL",
+                "file": "geoip.dat"
+            },
+            {
+                "url": "$GEOSITE_URL",
+                "file": "geosite.dat"
+            }
+        ]
     }
 }
 EOF
