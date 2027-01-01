@@ -14,7 +14,7 @@
 
 # [V5.1] CF 出站和保活地址都依赖这个域名，缺失时在下载前报错。启动日志标明版本。
 : "${KOYEB_PUBLIC_DOMAIN:?missing KOYEB_PUBLIC_DOMAIN}"
-echo "start_v5.1-fixed 20270101 Alpine | XHTTP Unix Socket"
+echo "start_v5.1-fixed 20270101v2 XHTTP Unix Socket 扩大缓存"
 
 # ============================================================
 # [网络性能优化] Go 并行度
