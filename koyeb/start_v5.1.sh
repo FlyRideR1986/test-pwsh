@@ -840,6 +840,7 @@ EOF
 cat << 'XRAY_START_EOF' > /usr/local/bin/start_xray.sh || exit 1
 #!/bin/sh
 # [V5.1] 独立运行时也沿用 V5 的 Go 参数默认值及规则库目录。
+export GOGC="${GOGC:-200}"
 export GOMAXPROCS="${GOMAXPROCS:-1}"
 export XRAY_LOCATION_ASSET=/etc/xray/confs
 # [V5.1] 持锁到启动检查完成，避免两个任务同时删除对方的 Socket。
