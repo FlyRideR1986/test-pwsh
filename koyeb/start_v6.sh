@@ -30,7 +30,7 @@
 
 # 填写裸域名，脚本分别拼接 cf 出站端口和 HTTPS 保活地址。
 : "${KOYEB_PUBLIC_DOMAIN:?missing KOYEB_PUBLIC_DOMAIN}"
-echo "start_v6 20270101 Alpine | WS + XHTTP TCP 1010/2020/3030/4040/5050/6060 + Unix Socket"
+echo "start_v6 20270101v2 Alpine | WS + XHTTP TCP 1010/2020/3030/4040/5050/6060 + Unix Socket"
 
 # ============================================================
 # [网络性能优化] Go 并行度
