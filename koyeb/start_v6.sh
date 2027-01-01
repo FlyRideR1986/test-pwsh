@@ -4,12 +4,14 @@
 # [V6] Alpine 容器。基于 V5.1 文件 47352968a8564d3a9fff81fe9d03b80fc16d950d。
 # 继续使用原有必填变量。部署前替换示例 UUID 和 ENC 密钥，不要公开真实凭据。
 # Koyeb HTTP 55555 路由 / 保留全部旧入口，健康检查仍用 /healthz。
-# 新增 Xray TCP 33333，启动后可先用 Koyeb HTTP /fast 映射到此端口测试。
-# 测试客户端复制普通 /xhttp 节点并改 path 为 /fast，Koyeb 删除前缀后 Xray 收到 /。
-# 验证成功后可将第二条路由改成 /xhttp，客户端恢复 /xhttp。
-# 验证 /xhttp2cf 不被误匹配。撤掉第二条平台路由即可恢复原 Nginx 分流。
-# 33333 用 TCP 健康检查。禁止将 /healthz 的 HTTP 检查套到 Xray。
-# Cloudflared 继续直连原 Socket，不依赖第二条路由。其余五条 WS/XHTTP 业务保持原路径。
+# 两套入口并存。按需在 Koyeb 添加 HTTP 端口，勾选 Public HTTPS access。
+# 原 Nginx 路径    直达路径       容器端口    客户端复制对应原节点，只改 path。
+# /xhttp           /fast          33333       普通 XHTTP
+# /xhttp2cf        /fast2cf       33334       普通 XHTTP，沿用原 2cf 分流
+# /enc             /fastenc       33335       ENC + Vision
+# /enc2cf          /fastenc2cf    33336       ENC + Vision，沿用原 2cf 分流
+# 直达端口使用 TCP 健康检查。/healthz 仅由 55555 的 Nginx 提供。
+# 撤掉直达路由不影响原路径。Cloudflared 继续直连原 Socket。
 # ============================================================
 
 # 基于alpine容器的原始sh
@@ -26,7 +28,7 @@
 
 # [V5.1] CF 出站和保活地址都依赖这个域名，缺失时在下载前报错。启动日志标明版本。
 : "${KOYEB_PUBLIC_DOMAIN:?missing KOYEB_PUBLIC_DOMAIN}"
-echo "start_v6 20270101 Alpine | XHTTP TCP 33333 + Unix Socket"
+echo "start_v6 20270101 Alpine | XHTTP TCP 33333-33336 + Unix Socket"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -492,12 +494,12 @@ EOF
                 "outboundTag": "cf"
             },
             {
-                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf"],
+                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf","koyeb_xhttp_cf","koyeb_enc_xhttp_cf"],
                 "ip": ["geoip:cloudflare"],
                 "balancerTag": "wg_fallback"
             },
             {
-                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf"],
+                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf","koyeb_xhttp_cf","koyeb_enc_xhttp_cf"],
                 "balancerTag": "cf_fallback"
             }
         ],
@@ -818,25 +820,33 @@ cat << EOF > /etc/xray/confs/inbounds.json
 EOF
 
 # ============================================================
-# [V6] 新增普通 XHTTP 的 Koyeb 直达入口，不改动原有入站
+# [V6] 四条 XHTTP 各自增加 Koyeb 直达入口，不改动原有入站
 #
 # Koyeb 只能将 HTTP 路由指向容器的端口，不能连接 Unix Socket。
 # 用安装阶段已有的 jq 从同一份配置复制客户端、嗅探及传输设置，
 # 避免后续改 UUID 时遗漏一条线路。只有地址、端口、标签和服务端 path 不同。
-# 新标签和原 vless_xhttp 一样，使用普通路由，不进入 *_cf 专属规则。
+# 分别复制对应入站，保留各自的 UUID、decryption 和 flow。
+# WG 启用时，两个 *_cf 直达标签也加入上方 wg_fallback 和 cf_fallback 规则。
 # Koyeb 去掉前缀后，保留的会话 ID、序号等由 Xray 根路径处理。
 # 先写临时文件再替换，防止重定向截断原 JSON。jq 仍在启动前卸载。
 # ============================================================
 infile=/etc/xray/confs/inbounds.json
 jq -e '
-    [.inbounds[] | select(.tag == "vless_xhttp")] as $src
-    | if ($src | length) != 1 then error("expected one vless_xhttp inbound")
-      else .inbounds += [($src[0]
-        | .tag = "koyeb_xhttp"
-        | .listen = "0.0.0.0"
-        | .port = 33333
-        | .streamSettings.xhttpSettings.path = "/")]
-      end
+    def direct_inbound($source; $tag; $port):
+        [.inbounds[] | select(.tag == $source)] as $src
+        | if ($src | length) != 1 then error("expected one inbound: " + $source)
+          else $src[0]
+            | .tag = $tag
+            | .listen = "0.0.0.0"
+            | .port = $port
+            | .streamSettings.xhttpSettings.path = "/"
+          end;
+    .inbounds += [
+        direct_inbound("vless_xhttp";        "koyeb_xhttp";        33333),
+        direct_inbound("vless_xhttp_cf";     "koyeb_xhttp_cf";     33334),
+        direct_inbound("vless_enc_xhttp";    "koyeb_enc_xhttp";    33335),
+        direct_inbound("vless_enc_xhttp_cf"; "koyeb_enc_xhttp_cf"; 33336)
+    ]
 ' "$infile" > "$infile.tmp" && mv "$infile.tmp" "$infile" || exit 1
 
 # log文件
