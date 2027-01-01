@@ -1,32 +1,32 @@
 #!/bin/sh
 
 # ============================================================
-# [V6] Alpine 容器。基于 V5.1 文件 47352968a8564d3a9fff81fe9d03b80fc16d950d。
-# 继续使用原有必填变量。部署前替换示例 UUID 和 ENC 密钥，不要公开真实凭据。
-# Koyeb HTTP 55555 路由 / 保留全部旧入口，健康检查仍用 /healthz。
+# Koyeb 容器入口 | Alpine Linux amd64 · BusyBox /bin/sh
+# 部署前在私有副本中设置入站 UUID 和 ENC 密钥。平台变量见同目录 README.md。
+# Nginx 在 55555 接收 Koyeb 的 / 路由，HTTP 健康检查使用 /healthz。
 # 两套入口并存。按需在 Koyeb 添加 HTTP 端口，勾选 Public HTTPS access。
-# 原 Nginx 路径    直达路径       容器端口    客户端复制对应原节点，只改 path。
+# Nginx 路径       直达路径       容器端口    同一行的两个入口共用认证和分流设置。
 # /xhttp           /fast          33333       普通 XHTTP
-# /xhttp2cf        /fast2cf       33334       普通 XHTTP，沿用原 2cf 分流
+# /xhttp2cf        /fast2cf       33334       普通 XHTTP，按 2cf 规则分流
 # /enc             /fastenc       33335       ENC + Vision
-# /enc2cf          /fastenc2cf    33336       ENC + Vision，沿用原 2cf 分流
+# /enc2cf          /fastenc2cf    33336       ENC + Vision，按 2cf 规则分流
 # 直达端口使用 TCP 健康检查。/healthz 仅由 55555 的 Nginx 提供。
-# 撤掉直达路由不影响原路径。Cloudflared 继续直连原 Socket。
+# Cloudflared 可直接连接 /run/xray 下的 Socket，隧道规则单独配置。
 # ============================================================
 
-# 基于alpine容器的原始sh
-# [V5.1] 以原始 V5 为底稿。搜索方括号内的 V5.1 可逐处查看修改。
-# Xray 的 JSON 不接受 # 注释，字段变更统一标在对应写入命令上方。
-# 从环境变量中获取 CLOUDFLARED_TOKEN，如果没有则退出脚本
+# ============================================================
+# 启动参数 | 下载依赖前检查必填变量
+# ============================================================
+# cloudflared 使用此令牌连接由 Cloudflare 管理的隧道。
 : "${CLOUDFLARED_TOKEN:?missing CLOUDFLARED_TOKEN}"
 
-# [V5.1] V5 要求 Realm 令牌，但启动和保活命令均已注释。停用期间不再要求填写。
-# 手动启用时请同时恢复此项检查、安装和末尾两处命令。
+# Realm 默认停用。启用时需同时配置令牌检查、下载、启动和定时巡检。
+# CF_SNI 和 CF_UUID 用于 Xray 的 cf 出站，与隧道令牌和入站用户分开管理。
 # : "${REALM_TOKEN:?missing REALM_TOKEN}"
 : "${CF_SNI:?missing CF_SNI}"
 : "${CF_UUID:?missing CF_UUID}"
 
-# [V5.1] CF 出站和保活地址都依赖这个域名，缺失时在下载前报错。启动日志标明版本。
+# 填写裸域名，脚本分别拼接 cf 出站端口和 HTTPS 保活地址。
 : "${KOYEB_PUBLIC_DOMAIN:?missing KOYEB_PUBLIC_DOMAIN}"
 echo "start_v6 20270101 Alpine | XHTTP TCP 33333-33336 + Unix Socket"
 
@@ -37,7 +37,7 @@ echo "start_v6 20270101 Alpine | XHTTP TCP 33333-33336 + Unix Socket"
 # cloudflared 和 Xray 都是 Go 程序。
 #
 # 即使新版 Go 已经能识别 cgroup CPU quota，
-# Go 当前对自动 GOMAXPROCS 仍有最小 2 的规则。
+# 自动并行度可能大于容器能持续使用的 CPU 份额。
 # 对只有 0.1 vCPU 的实例，2 个并行执行线程仍明显高于实际 CPU 配额，
 # 容易产生短时 CPU burst -> cgroup throttling。
 #
@@ -45,7 +45,7 @@ echo "start_v6 20270101 Alpine | XHTTP TCP 33333-33336 + Unix Socket"
 # - 不限制 goroutine 数量
 # - 不妨碍异步网络 I/O
 # - 只限制同时执行 Go 代码的并行度
-# - 减少 cloudflared / Xray 内部 CPU 调度竞争和 quota throttling
+# - 目标是降低单个进程的突发 CPU 消耗，多个进程仍共享配额
 #
 # 如果外部已经显式指定 GOMAXPROCS，则尊重外部值。
 # ============================================================
@@ -55,14 +55,14 @@ export GOMAXPROCS="${GOMAXPROCS:-1}"
 # [网络性能优化] Go 垃圾回收策略
 #
 # Koyeb Free 的 CPU 配额仅为 0.1 vCPU，
-# 当前容器常态内存使用量约 170~180 MB，
+# 按常态内存约 170~180 MB 的负载估算，
 # 相对于 512 MB 内存限制，仍有较多可用空间。
 #
 # Xray 和 cloudflared 均为 Go 程序，
 # 各自拥有独立的 Go Runtime 和垃圾回收器。
 #
 # Go 默认 GOGC=100。
-# [V6] 默认提高至 200，允许堆内存在两次 GC 之间
+# 脚本设为 200，允许堆内存在两次 GC 之间
 # 获得更多增长空间，降低由内存分配触发的 GC 频率。
 #
 # 预期收益：
@@ -81,10 +81,10 @@ export GOMAXPROCS="${GOMAXPROCS:-1}"
 
 export GOGC="${GOGC:-200}"
 
-# [V6] 显示本次启动实际传给两个 Go 进程的参数，便于识别平台覆盖值。
+# 显示本次启动实际传给两个 Go 进程的参数，便于识别平台覆盖值。
 echo "GOMAXPROCS=$GOMAXPROCS GOGC=$GOGC"
 
-# 16个默认uuid列
+# 16 个入站 UUID | 替换所有启用的示例账号，检查每个入站的 clients 列表。
 uuid0="00000000-0000-0000-0000-000000000000"
 uuid1="11111111-1111-1111-1111-111111111111"
 uuid2="22222222-2222-2222-2222-222222222222"
@@ -102,27 +102,27 @@ uuidd="dddddddd-dddd-dddd-dddd-dddddddddddd"
 uuide="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
 uuidf="ffffffff-ffff-ffff-ffff-ffffffffffff"
 
-# xray vless enc设定
+# VLESS ENC | 服务端使用 decryption，客户端使用配对的 encryption。
 decryption="mlkem768x25519plus.native.600s.YpQG-Oct_pBDuMd0HvPhMaH_JMsq1qJjkLEHyDaGuu9sy3kIe5EOKIZPrGahoqLtTRdCZRXWM8RkxMTqLP2Obw"
 # encryption="mlkem768x25519plus.native.0rtt.yxqHhit6BVJpAHcvHisZ7DG8ctVXLPSFiotDrxmK18acqOYn4Mk8xZi4iqFnhQFLxUME-ZoMe9dc2LZW9nahmrvIu2xYAya5ZgYrgCox-LhIC6OZeym1FWitQ9NIz8MkPYoYTrMaXlKGozfLInknX7E4vPyRrhR7S2Gul4kuT6aUj2JiSSJZPVAtXGuwexA0cNjOUqF6Z7AYNSkojcF2aSJxm5hoaAFRIbEQqvqy5iib8FJRyCvHNqAFnVjFPzo8ZjMaNCgdoWTOUPkbsUaYlqewwJSUfAOneOwOxpcuRAIZKGZkYQLKtfHNUKknSAWKD9FdAgKUxVE8vKuzSRTKnMW2MJIkFNepeNWvwnQq2inF7_O0-nyq7KR1nVVv29ShM-w9UEWFOTBoD7AY8INlLtaddskjl_ci6odvJCalyueuAGlwZTmqjBicl9BNMJgCI2JSbKV9CpaTXXuZLnaLO0xHNZe20IkhcCiIsRAi-1JctKUXXtwoFDCd6HwRmutFsSgkStCwjvpDMSo7Jrksvqp9I_R1CQgf0ACBkhDAiYYjeLmxidNSutAz3TBhQVI5xkS1dPya-SUg2GCGRwsTxZzDlUeksEyW64kN9FOoTwYPNKeST5NJyPEOS0S_UPu7HDwOmkC4_VdOu_NhgbcfUCbC56tsUyuJSTq_PuQJhexIItiod1mhWPBNd1miKzpWXBgAF_Jx1uoGr3CANoefxZepTGssNoKwClgTQlihmbI_7Qt72rdjvWEkVZYw89rEq3d1dYBQ4RuMMspOk-dyaekyBLB3uhEATdZSONIz1Tq1zPYYQ5w92MmH68QL96uuUKLOI0Cpvui_r3cF5SQVwsqjJNnHG_lVtcuilUxoipsfPqGoZ3RP1ThfFZwU9KnPUkW5_kg0bjpYkkFmeDgXXBxntKCVOOFn0QufCfJQyXMxdykFDct_Vrsc_iAPPIOyDmZ4bNh9iuHID6C3I1touXd2jEN3JugCvPLD2yGIAxeemDFaEWuDy3MDdthyQHxKgPmyziMulXug1-mWzihRL6GUsaLA3ffMJ4UPH3y3y9wzXSGnnpSIFPvO3YmL4bAV4ETEtuWnM3J-rGsMOCG36BhfRQVvlTBxqyFRFgzLMlGi5LY2plxV1spUaNsc0aaGCwwvTpp67tCaz7KEOniCFcA8LzZP7ummtdMohxq2N3Rty5dL14SC91i9ZQg7_wijylSTT3zFyWZONLF-Nve3eoO35VZsM2PEjmN2EtCYPYkXB8JW26GOJCVBihtTiIN4dxAcWRJWciNzTMMIxecJnDZ271VLFPJHMMMG1XbDIBvIFOIqy1g-CiRtBmFujPQWvOHPGrtHuSN5iPG3eSCM20NeM_ymWflkCuVz6MQ4YaRPS8IqwtB1kIBUDYJUxxC93spp-NB1TJlvzaLOYshoHqJuSUSx8akMAciG1SbDelhWLaWuN7LCxmtn8PJ3ooqX-iSjwyrJsftMBDoka4sI_CCINAIHWlwlsapr1dFVGYcwzddSFxgNFOyRmeIOmBkPnoN65ADF6ACDC0AbTxNhYepTmsM-Wxc2yM67bhLbVf4"
 
 # ========== 安装curl jq unzip nginx wireguard-tools ca-certificates
 echo "安装curl jq unzip nginx wireguard-tools ca-certificates"
 
-# [V5.1] 沿用镜像自己的软件源。只用 wg 生成密钥，故仅装 wireguard-tools-wg。
+# 使用 Alpine 镜像配置的软件源。wireguard-tools-wg 提供注册时生成密钥所需的 wg。
 # 安装或证书更新失败就停止。记录 Alpine 和 Nginx 版本，便于排查 latest 镜像变化。
 echo "Alpine $(cat /etc/alpine-release)"
 apk add --no-cache curl jq unzip nginx wireguard-tools-wg ca-certificates || exit 1
 update-ca-certificates || exit 1
 nginx -v
 
-# ========== 安装xray
+# ========== 安装 Xray
 echo "安装xray"
 
-# [V5.1] 临时目录允许已存在。配置目录在下方一次创建，Alpine 自带 /usr/local/bin。
+# /xray 用于暂存下载包，程序安装在 /usr/local/bin。
 mkdir -p /xray || exit 1
 
-# [V5.1] 保留 V5 取首个 Release 的规则，精确匹配 amd64 包。jq 没找到地址就停止。
+# 从 GitHub 返回的首个 Release 选择 amd64 包。找不到匹配资源时终止安装。
 # 下载最多额外重试两次，限制连接和单次传输时间。只解压 xray，避免重复解压另行下载的规则库。
 # 每一步检查退出状态，避免安装未完成就启动。输出实际版本以便排障。
 XRAY_api=$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 https://api.github.com/repos/XTLS/xray-core/releases?per_page=1) || exit 1
@@ -134,7 +134,7 @@ mv /xray/xray /usr/local/bin/xray || exit 1
 chmod +x /usr/local/bin/xray || exit 1
 xray version
 
-# [V5.1] 合并建目录并检查结果。配置含认证资料和 WG 私钥，只允许运行 Xray 的 root 访问。
+# 配置包含认证资料和 WG 私钥，仅允许运行 Xray 的 root 访问。
 mkdir -p /etc/xray/confs /var/log/xray || exit 1
 chmod 700 /etc/xray/confs || exit 1
 export XRAY_LOCATION_ASSET=/etc/xray/confs
@@ -143,13 +143,13 @@ export XRAY_LOCATION_ASSET=/etc/xray/confs
 GEOIP_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
 GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
 
-# [V5.1] 两个规则库沿用原地址，下载加上与 Xray 安装包相同的超时和重试。
+# 两个规则库都需要下载成功，否则依赖 GeoIP 和 GeoSite 的路由无法正常加载。
 curl -fsSL --retry 2 --connect-timeout 10 --max-time 180 "$GEOIP_URL" -o /etc/xray/confs/geoip.dat || exit 1
 curl -fsSL --retry 2 --connect-timeout 10 --max-time 180 "$GEOSITE_URL" -o /etc/xray/confs/geosite.dat || exit 1
 
 rm -rf /xray
 
-# ========== warp-reg.sh for apline
+# ========== 注册 Cloudflare WARP 并提取 WireGuard 参数
 echo "warp-reg.sh注册warp"
 
 API_URL="${API_URL:-https://api.cloudflareclient.com/v0a2158/reg}"
@@ -185,7 +185,7 @@ gen_keys() {
 }
 
 register_warp() {
-    # [V5.1-fix] 临时文件创建失败也进入 Direct 回退。
+    # 临时文件创建失败也进入 Direct 回退。
     tmp_json=$(mktemp) || return 1
     trap 'rm -f "$tmp_json"' EXIT INT TERM
 
@@ -196,7 +196,7 @@ register_warp() {
             '{key:$key,tos:$tos}'
     ) || err 'failed to build registration payload'
 
-    # [V5.1] 限制注册等待时间，超时走原有回退分支。注册 POST 不自动重试。
+    # 限制注册等待时间。注册 POST 不自动重试，失败时使用不含 WG 的配置。
     curl -fsSL --connect-timeout 10 --max-time 30 --tlsv1.3 -X POST "$API_URL" \
         -H "CF-Client-Version: $CF_CLIENT_VERSION" \
         -H 'Content-Type: application/json' \
@@ -213,14 +213,14 @@ register_warp() {
         (.config.peers[0].endpoint.v4 // "" | length > 0) and
         (.config.interface.addresses.v4 // "" | length > 0)
     ' "$tmp_json" > /dev/null || {
-        # [V5.1] 注册响应可能含敏感资料，只输出下面的错误提示。
+        # 注册响应可能含敏感资料，只输出下面的错误提示。
         echo "unexpected WARP registration response" >&2
         return 1
     }
 }
 
 make_reserved() {
-    # [V5.1-fix] Xray 要求 WARP Reserved 恰好为 3 字节。
+    # Xray 要求 WARP Reserved 恰好为 3 字节。
     # 先独立检查 base64 的退出状态，不能让管道末尾的 od/awk 掩盖解码失败。
     # 二进制数据写入临时文件，避免 shell 变量丢失 NUL 字节。
     client_id=$(jq -er '.config.client_id | select(type == "string" and length > 0)' "$tmp_json") || return 1
@@ -244,7 +244,7 @@ assign_warp_vars() {
     # 2. tmp_json 是 Cloudflare WARP 注册接口返回内容的临时 JSON 文件
     # 3. jq 已安装
     # 4. base64 / od / awk 可用；Alpine BusyBox 默认通常有
-    # [V5.1] 5. 修正 V5 备注中的 1280。实际默认 MTU 一直是 1200，仍允许环境变量覆盖。
+    # MTU 默认 1200，可通过同名环境变量覆盖。
 
     public_key=$(jq -r '.config.peers[0].public_key // empty' "$tmp_json")
 
@@ -268,7 +268,7 @@ assign_warp_vars() {
         | join(", ")
     ')
 
-    # [V5.1-fix] 直接使用 make_reserved 已校验的结果，不再重复解码。
+    # reserved 使用 make_reserved 校验过的三个字节。
 
     mtu="$MTU"
 
@@ -278,8 +278,8 @@ main() {
     check_deps
     gen_keys
 
-    # [V5.1-fix] 注册与 Reserved 校验均成功才启用 WG。
-    # 显式清空 reserved，确保下面原有的 Direct 分支被选中。
+    # 注册与 Reserved 校验均成功才启用 WG。
+    # 清空 reserved 会使后面的配置生成逻辑选择不含 WG 的分支。
     reserved=""
     if register_warp && make_reserved; then
         assign_warp_vars
@@ -291,14 +291,14 @@ main() {
     [ -z "${tmp_json:-}" ] || rm -f "$tmp_json"
 }
 
-# 增加 WG 注册状态变量
+# 只有 WG 参数齐全时才启用 WireGuard 出站和外部探测任务。
 WG_ENABLED=0
 main "$@"
 
-# ========== 写入xray
+# ========== 生成 Xray 配置
 echo "写入xray"
 
-# [V5.1] 配置目录已在安装阶段创建并检查，此处不重复创建。
+# 配置分支 | 参数缺失时生成 direct 和 cf 出站，跳过 WG 探测及专属分流。
 
 if [ -z "$private_key" ] \
     || [ -z "$addresses" ] \
@@ -308,7 +308,7 @@ if [ -z "$private_key" ] \
     || [ -z "$mtu" ]; then
     echo "注册warp 失败"
 
-    # 出站文件
+    # 出站 | direct 为默认出口，cf 处理下方规则指定的目标。
     cat << EOF > /etc/xray/confs/outbounds.json
 {
     "outbounds": [
@@ -366,7 +366,7 @@ EOF
 }
 EOF
 
-    # 路由文件
+    # 路由 | 指定域名与中国大陆 IP 走 cf，其余流量默认直连。
     cat << EOF > /etc/xray/confs/routing.json
 {
     "routing": {
@@ -392,9 +392,9 @@ else
     echo "注册warp 成功"
     WG_ENABLED=1
 
-    # wg出站文件
-    # [V5.1] 下方仅新增 wg.settings.noKernelTun = true。受限容器可能无法写入内核参数，
-    # 因此明确使用用户态网络栈。原来的 MTU、地址、密钥和路由保持不变。
+    # 出站 | direct、cf 和 wg
+    # noKernelTun 让 Xray 在用户态处理 WireGuard 流量，
+    # 适合无法配置内核隧道设备的容器。
     cat << EOF > /etc/xray/confs/outbounds.json
 {
     "outbounds": [
@@ -472,7 +472,7 @@ EOF
 }
 EOF
 
-    # wg路由文件
+    # 路由按顺序匹配。探测走 wg，全局规则优先于 2cf 分流，两个均衡器均回退到 direct。
     cat << EOF > /etc/xray/confs/routing.json
 {
     "routing": {
@@ -521,16 +521,16 @@ EOF
 
 fi
 
-# 入站文件
-# [V5.1] 入站变更对照表（下方 JSON 的全部差异）
-# ① 原有七个入站保留嗅探。省略默认的 metadataOnly=false，保留 http、tls、quic 和 routeOnly。
-# ② 六个 VLESS 入站移除 trustedXForwardedFor。现有路由不使用来源 IP，Xray 不再依赖 CF 请求头还原访客 IP。
-# ③ WS 仍用 11111 和 22222。仅以下四个 XHTTP 入站用 listen 取代原 listen 和 port。
-#    /xhttp  从 127.0.0.1:33333 改为 /run/xray/vless_xhttp.sock,0660
-#    /xhttp2cf  从 127.0.0.1:44444 改为 /run/xray/vless_xhttp_cf.sock,0660
-#    /enc  从 127.0.0.1:3333 改为 /run/xray/vless_enc_xhttp.sock,0660
-#    /enc2cf  从 127.0.0.1:4444 改为 /run/xray/vless_enc_xhttp_cf.sock,0660
-#    0660 是权限值，不属于文件名。改路径时须同步调整 Nginx upstream。
+# ============================================================
+# 本地入站 | SOCKS 探测、WebSocket 和 XHTTP
+# ============================================================
+# SOCKS 仅监听回环地址的 10808，供 check_wg_cf.sh 探测使用。
+# WebSocket 使用 11111 和 22222。四条 XHTTP 使用独立的 Unix Socket。
+# Nginx 与 cloudflared 可分别连接同一 Socket，不需要彼此转发。
+# listen 末尾的 ,0660 指定文件权限。Nginx 和隧道配置只填写文件路径。
+# 修改 Socket 名称时，同步检查下方启动巡检、Nginx upstream 和隧道规则。
+# 嗅探 HTTP、TLS 和 QUIC。routeOnly 让嗅探结果用于路由判断，连接目标保持不变。
+# 按目标和入站标签分流，无需从外部请求头解析访客地址。
 cat << EOF > /etc/xray/confs/inbounds.json
 {
     "inbounds": [
@@ -820,7 +820,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
 EOF
 
 # ============================================================
-# [V6] 四条 XHTTP 各自增加 Koyeb 直达入口，不改动原有入站
+# Koyeb 直达入站 | 同一套认证配置，两种接入方式
 #
 # Koyeb 只能将 HTTP 路由指向容器的端口，不能连接 Unix Socket。
 # 用安装阶段已有的 jq 从同一份配置复制客户端、嗅探及传输设置，
@@ -828,7 +828,7 @@ EOF
 # 分别复制对应入站，保留各自的 UUID、decryption 和 flow。
 # WG 启用时，两个 *_cf 直达标签也加入上方 wg_fallback 和 cf_fallback 规则。
 # Koyeb 去掉前缀后，保留的会话 ID、序号等由 Xray 根路径处理。
-# 先写临时文件再替换，防止重定向截断原 JSON。jq 仍在启动前卸载。
+# 先写临时文件再替换，防止重定向截断原 JSON。jq 只在安装阶段使用。
 # ============================================================
 infile=/etc/xray/confs/inbounds.json
 jq -e '
@@ -880,21 +880,21 @@ cat << EOF > /etc/xray/confs/geodata.json
 EOF
 
 # ============================================================
-# [V5.1] Xray 启动与恢复
+# Xray 启动与恢复
 # ============================================================
-# 原来首次启动、cron 补启动、WG 故障重启各自拉起进程。
+# 首次启动、cron 巡检和 WG 故障恢复都调用 start_xray.sh。
 # Unix Socket 在强制终止后可能残留，三个入口共用一把锁和同一套清理顺序。
 cat << 'XRAY_START_EOF' > /usr/local/bin/start_xray.sh || exit 1
 #!/bin/sh
-# [V6] 手工单独启动或巡检拉起时也采用相同的 GC 默认值，已有环境变量优先。
+# 手工单独启动或巡检拉起时也采用相同的 GC 默认值，已有环境变量优先。
 export GOGC="${GOGC:-200}"
 export GOMAXPROCS="${GOMAXPROCS:-1}"
 export XRAY_LOCATION_ASSET=/etc/xray/confs
-# [V5.1] 持锁到启动检查完成，避免两个任务同时删除对方的 Socket。
+# 持锁到启动检查完成，避免两个任务同时删除对方的 Socket。
 exec 9>/run/xray-start.lock || exit 1
 flock -x 9 || exit 1
 
-# [V5.1-fix] 检查四条 XHTTP 入口的 Socket 文件类型。
+# 检查四条 XHTTP 入口的 Socket 文件类型。
 # 只检查本地启动条件，不把外网故障当作 Socket 故障。
 sockets_ready() {
     for socket in vless_xhttp vless_xhttp_cf vless_enc_xhttp vless_enc_xhttp_cf; do
@@ -902,9 +902,9 @@ sockets_ready() {
     done
 }
 
-# [V5.1-fix] 巡检发现进程存在但 Socket 缺失时，走原有加锁重启流程。
+# 巡检发现进程存在但 Socket 缺失时，在锁内重启 Xray。
 if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready; }; then
-    # [V5.1] 以下沿用 V5 的停止顺序。pgrep -x 匹配进程名，不能填写完整路径。
+    # pgrep -x 匹配进程名。先发 TERM，等待超时后再强制结束。
     # 获取 Xray PID
     XRAY_PIDS=$(pgrep -x xray 2>/dev/null || true)
 
@@ -947,16 +947,16 @@ if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready;
         exit 1
     fi
 elif pgrep -x xray >/dev/null; then
-    # [V5.1-fix] 进程与四个 Socket 均存在才直接返回，不清理正常连接。
+    # 进程与四个 Socket 均存在才直接返回，不清理正常连接。
     exit 0
 fi
 
-# [V5.1] 仅清理 Xray 专用目录。关闭子进程的 9 号描述符，防止它一直占锁。
+# 仅清理 Xray 专用目录。关闭子进程的 9 号描述符，防止它一直占锁。
 rm -f /run/xray/*.sock || exit 1
 # 启动 Xray
 nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ 9>&- >/var/log/xray/startup.log 2>&1 &
 pid=$!
-# [V5.1-fix] 保留原来的 2 秒观察期，低 CPU 配额下最多等待 15 秒。
+# 启动后先等待 2 秒，再逐秒检查，总等待时间约 15 秒。
 # PID 存活且四个 Socket 均创建才返回成功；这不是端到端连通性测试。
 sleep 2
 i=2
@@ -997,7 +997,7 @@ RETRY_DELAY=5
 LOG_FILE="/var/log/xray/wg_cf_probe.log"
 
 # 防止检测任务并发
-# [V5.1] 目录锁在强制结束后可能一直残留。改由 BusyBox flock 管理，锁文件可保留。
+# BusyBox flock 随文件描述符关闭释放锁。锁文件存在时也可以正常获取锁。
 LOCK_FILE="/run/wg_cf_check.lock"
 
 # 重启冷却时间：15分钟
@@ -1013,7 +1013,7 @@ log() {
 }
 
 # 获取执行锁
-# [V5.1] 8 号描述符持有探测锁。其他探测仍在运行时跳过本轮。
+# 8 号描述符持有探测锁。其他探测仍在运行时跳过本轮。
 exec 8>"$LOCK_FILE" || exit 1
 flock -n -x 8 || exit 0
 
@@ -1023,7 +1023,7 @@ ERR_FILE=""
 cleanup() {
     [ -n "$BODY_FILE" ] && rm -f "$BODY_FILE"
     [ -n "$ERR_FILE" ] && rm -f "$ERR_FILE"
-    # [V5.1] 脚本退出时自动释放文件锁，清理函数只需删除临时文件。
+    # 脚本退出时自动释放文件锁，清理函数只需删除临时文件。
 }
 
 trap cleanup EXIT
@@ -1141,7 +1141,7 @@ restart_xray() {
 
     log "ACTION restarting Xray"
 
-    # [V5.1] 停止和启动步骤移到 start_xray.sh，保留原有冷却期及日志。
+    # 由 start_xray.sh 统一停止和拉起进程，探测脚本负责冷却与复测。
     # 调用时关闭子进程的探测锁描述符，父进程继续持锁直到复测结束。
     if /usr/local/bin/start_xray.sh restart 8>&-; then
         log "RESTART_OK Xray process started"
@@ -1234,18 +1234,18 @@ exit 1
 
 WG_CHECK_EOF
 
-# [V5.1] 探测脚本无法执行时立即报错，避免部署后才发现定时任务失效。
+# 探测脚本无法执行时立即报错，避免部署后才发现定时任务失效。
 chmod 700 /usr/local/bin/check_wg_cf.sh || exit 1
 
-# ========== 安装cfd
+# ========== 安装 cloudflared
 echo "安装cfd"
-# [V5.1] Cloudflared 也执行限时下载和失败检查，输出版本用于对照部署日志。
+# 限时下载 cloudflared，安装成功后输出版本用于排障。
 curl -fsSL --retry 2 --connect-timeout 10 --max-time 180 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared || exit 1
 chmod +x /usr/local/bin/cloudflared || exit 1
 cloudflared --version
 
 # ========= 安装REALM
-# [V5.1] 原版下载 Realm 后并未运行。随启动命令一起保留为注释，避免冷启动时白下载。
+# 可选组件 Realm | 默认跳过下载，启用前请检查令牌和末尾的启动、巡检命令。
 # REALM_api=$(curl -fsSL https://api.github.com/repos/apernet/hysteria-realm-server/releases?per_page=1)
 # REALM_url=$(echo "${REALM_api}" | jq -r '.[0].assets[] | select(.name | endswith("linux-amd64")) | .browser_download_url')
 # curl -fsSL "${REALM_url}" -o /usr/local/bin/realm
@@ -1254,7 +1254,7 @@ cloudflared --version
 # ========== Docker Hub 反代
 echo "写入 docker registry 反代 nginx 配置"
 
-# [V5.1] 新增 Xray 专用目录。2750 的 setgid 位使新 Socket 继承 nginx 组。
+# /run/xray 的 2750 权限包含 setgid，使新 Socket 继承 nginx 组。
 # Nginx 可进入目录并连接 0660 的 Socket，无权在目录内增删文件。
 mkdir -p /run/nginx /var/lib/nginx/tmp/client_body /run/xray || exit 1
 chown root:nginx /run/xray || exit 1
@@ -1285,7 +1285,7 @@ events {
 
 http {
     include /etc/nginx/mime.types;
-    # [V5.1] 原先四个 location 直接连本地 TCP。各自使用独立连接池，避免混用入口。
+    # 四条 XHTTP 路由各用一个独立连接池，每个池只连接对应的 Socket。
     # 每池最多缓存 32 条空闲连接，活跃请求数不受这个数值限制。此处不写权限后缀。
     upstream local_vless_xhttp {
         server unix:/run/xray/vless_xhttp.sock;
@@ -1349,7 +1349,7 @@ http {
     }
 
     server {
-        # Koyeb 当前唯一公开的容器端口
+        # Nginx 接收 Koyeb 根路由，直达路径由网关交给 Xray 的 33333–33336。
         listen 0.0.0.0:55555 default_server;
 
         server_name _;
@@ -1391,7 +1391,7 @@ http {
         # Xray WebSocket
         # =========================================================
 
-        # Koyeb 主路线：
+        # 普通 WebSocket 入口
         # /ws -> Xray 127.0.0.1:11111
         location = /ws {
             proxy_pass http://127.0.0.1:11111;
@@ -1402,7 +1402,7 @@ http {
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
 
-            # [V5.1] 对应上方 VLESS 入站的来源头调整。清空这三个头，避免直接透传来访者提供的值。
+            # 清空这三个头，避免直接透传来访者提供的值。
             proxy_set_header X-Real-IP "";
             proxy_set_header X-Forwarded-For "";
             proxy_set_header CF-Connecting-IP "";
@@ -1414,7 +1414,7 @@ http {
             proxy_send_timeout 3600s;
         }
 
-        # Cloudflared 备选路线：
+        # 参与 2cf 分流的 WebSocket 入口
         # /ws2cf -> Xray 127.0.0.1:22222
         location = /ws2cf {
             proxy_pass http://127.0.0.1:22222;
@@ -1425,7 +1425,7 @@ http {
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
 
-            # [V5.1] 对应上方 VLESS 入站的来源头调整。清空这三个头，避免直接透传来访者提供的值。
+            # 清空这三个头，避免直接透传来访者提供的值。
             proxy_set_header X-Real-IP "";
             proxy_set_header X-Forwarded-For "";
             proxy_set_header CF-Connecting-IP "";
@@ -1455,12 +1455,12 @@ http {
         #
         # 必须匹配 /xhttp 及其所有子路径。
 
-        # Koyeb 主路线：
-        # [V5.1] /xhttp 原来连接 127.0.0.1:33333，现在交给 local_vless_xhttp。
+        # 普通 XHTTP
+        # /xhttp 通过 Unix Socket 转发至 local_vless_xhttp。
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/xhttp(?:/|$) {
             proxy_pass http://local_vless_xhttp;
-            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
             proxy_buffers 8 32k;
 
@@ -1470,10 +1470,10 @@ http {
 
             # XHTTP 不是 WebSocket，不传 Upgrade
             proxy_set_header Connection "";
-            # [V5.1] 也显式清除 Upgrade，只有 WS 入口需要升级协议。
+            # 显式清除 Upgrade，只有 WS 入口需要升级协议。
             proxy_set_header Upgrade "";
 
-            # [V5.1] 对应上方 VLESS 入站的来源头调整。清空这三个头，避免直接透传来访者提供的值。
+            # 清空这三个头，避免直接透传来访者提供的值。
             proxy_set_header X-Real-IP "";
             proxy_set_header X-Forwarded-For "";
             proxy_set_header CF-Connecting-IP "";
@@ -1489,12 +1489,12 @@ http {
             add_header X-Accel-Buffering no always;
         }
 
-        # Cloudflared 备选路线：
-        # [V5.1] /xhttp2cf 原来连接 127.0.0.1:44444，现在交给 local_vless_xhttp_cf。
+        # 普通 XHTTP，参与 2cf 分流
+        # /xhttp2cf 通过 Unix Socket 转发至 local_vless_xhttp_cf。
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/xhttp2cf(?:/|$) {
             proxy_pass http://local_vless_xhttp_cf;
-            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
             proxy_buffers 8 32k;
 
@@ -1502,10 +1502,10 @@ http {
 
             proxy_set_header Host $http_host;
             proxy_set_header Connection "";
-            # [V5.1] 也显式清除 Upgrade，只有 WS 入口需要升级协议。
+            # 显式清除 Upgrade，只有 WS 入口需要升级协议。
             proxy_set_header Upgrade "";
 
-            # [V5.1] 对应上方 VLESS 入站的来源头调整。清空这三个头，避免直接透传来访者提供的值。
+            # 清空这三个头，避免直接透传来访者提供的值。
             proxy_set_header X-Real-IP "";
             proxy_set_header X-Forwarded-For "";
             proxy_set_header CF-Connecting-IP "";
@@ -1520,12 +1520,12 @@ http {
             add_header X-Accel-Buffering no always;
         }
 
-        # Koyeb enc路线：
-        # [V5.1] /enc 原来连接 127.0.0.1:3333，现在交给 local_vless_enc_xhttp。
+        # ENC + Vision
+        # /enc 通过 Unix Socket 转发至 local_vless_enc_xhttp。
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/enc(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp;
-            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
             proxy_buffers 8 32k;
 
@@ -1535,10 +1535,10 @@ http {
 
             # XHTTP 不是 WebSocket，不传 Upgrade
             proxy_set_header Connection "";
-            # [V5.1] 也显式清除 Upgrade，只有 WS 入口需要升级协议。
+            # 显式清除 Upgrade，只有 WS 入口需要升级协议。
             proxy_set_header Upgrade "";
 
-            # [V5.1] 对应上方 VLESS 入站的来源头调整。清空这三个头，避免直接透传来访者提供的值。
+            # 清空这三个头，避免直接透传来访者提供的值。
             proxy_set_header X-Real-IP "";
             proxy_set_header X-Forwarded-For "";
             proxy_set_header CF-Connecting-IP "";
@@ -1554,12 +1554,12 @@ http {
             add_header X-Accel-Buffering no always;
         }
 
-        # Cloudflared enc备选路线：
-        # [V5.1] /enc2cf 原来连接 127.0.0.1:4444，现在交给 local_vless_enc_xhttp_cf。
+        # ENC + Vision，参与 2cf 分流
+        # /enc2cf 通过 Unix Socket 转发至 local_vless_enc_xhttp_cf。
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/enc2cf(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp_cf;
-            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
             proxy_buffers 8 32k;
 
@@ -1567,10 +1567,10 @@ http {
 
             proxy_set_header Host $http_host;
             proxy_set_header Connection "";
-            # [V5.1] 也显式清除 Upgrade，只有 WS 入口需要升级协议。
+            # 显式清除 Upgrade，只有 WS 入口需要升级协议。
             proxy_set_header Upgrade "";
 
-            # [V5.1] 对应上方 VLESS 入站的来源头调整。清空这三个头，避免直接透传来访者提供的值。
+            # 清空这三个头，避免直接透传来访者提供的值。
             proxy_set_header X-Real-IP "";
             proxy_set_header X-Forwarded-For "";
             proxy_set_header CF-Connecting-IP "";
@@ -1677,25 +1677,25 @@ http {
 
 EOF
 
-# [V5.1] 启动前分别校验两份配置。--check 用于全新测试容器，仍会安装软件、注册 WARP 和写配置，
+# 启动前分别校验两份配置。--check 用于全新测试容器，仍会安装软件、注册 WARP 和写配置，
 # 校验后退出，不启动服务或写入 cron。它不检查实际 Socket 权限和公网连通性。
 nginx -t -c /etc/nginx/nginx.conf || exit 1
 /usr/local/bin/xray run -test -confdir /etc/xray/confs/ || exit 1
 if [ "${1:-}" = --check ]; then
-    echo "V5.1 configuration checks passed (WG_ENABLED=$WG_ENABLED)"
+    echo "V6 configuration checks passed (WG_ENABLED=$WG_ENABLED)"
     exit 0
 fi
 
 # ========== 定时任务写入 /etc/crontabs/root
 cat << EOF > /etc/crontabs/root
 
-# [V5.1] 锚定 master 进程命令行开头，避免把正在执行本条命令的 shell 当作 Nginx。
+# 锚定 master 进程命令行开头，避免把正在执行本条命令的 shell 当作 Nginx。
 */10 * * * * pgrep -f "^nginx: master process" > /dev/null || /usr/sbin/nginx -c /etc/nginx/nginx.conf
 
-# [V5.1] BusyBox pgrep -x 使用进程名。沿用 V5 的隧道参数和检查周期。
+# 每十分钟按进程名检查 cloudflared，缺失时使用 IPv4 和 HTTP/2 重连。
 */10 * * * * pgrep -x cloudflared > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol http2 --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
 
-# [V5.1] 十分钟一次的补启动交给统一脚本，和 WG 重启互斥。
+# 十分钟一次的补启动交给统一脚本，和 WG 重启互斥。
 */10 * * * * /usr/local/bin/start_xray.sh
 
 # */25 * * * * pgrep -x "/usr/local/bin/realm" > /dev/null || /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
@@ -1704,27 +1704,27 @@ cat << EOF > /etc/crontabs/root
 
 EOF
 
-# [V6] WARP 外部检测每小时第 7、37 分钟执行，避开整十分钟巡检。
-# 仅 WG 注册成功时写入。内置 Observatory 仍每 5 分钟探测，WG 保活仍为 25 秒。
+# WARP 外部检测每小时第 7、37 分钟执行，避开整十分钟巡检。
+# 仅 WG 注册成功时写入。内置 Observatory 每 5 分钟探测，WG 保活为 25 秒。
 if [ "$WG_ENABLED" = "1" ]; then
     echo "7,37 * * * * /usr/local/bin/check_wg_cf.sh" >> /etc/crontabs/root
 fi
 
 # ========== 启动
 # 清理
-# [V5.1] 对应前面的精简安装包名。运行时 WireGuard 由 Xray 实现，无需保留 wg 工具。
+# 运行时由 Xray 处理 WireGuard 流量，生成配置后即可卸载密钥工具。
 apk del jq unzip wireguard-tools-wg
 # apk cache clean
 # ============================================================
 # 清理上次运行遗留的临时状态
 # 必须在启动后台任务和 crond 之前执行
 # ============================================================
-# [V5.1] 已使用 flock，启动时不再删除旧目录锁。
+# 清理探测临时文件和重启时间记录。运行锁由 flock 管理。
 rm -f /tmp/wg_cf_last_restart
 rm -f /tmp/wg-cf-body.*
 rm -f /tmp/wg-cf-error.*
 
-# [V5.1] 把原来最后启动的 Xray 提前，检查进程存活后才开放 Nginx 健康检查。
+# 先确认 Xray 进程和四个 Socket 就绪，再启动 Nginx 提供 /healthz。
 # 如果 Nginx 启动失败则退出，避免只剩 cron 在运行。
 echo "后台启动xray"
 /usr/local/bin/start_xray.sh || exit 1
@@ -1735,11 +1735,11 @@ nginx -c /etc/nginx/nginx.conf || exit 1
 echo "后台启动cloudflared"
 nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol http2 --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
 
-# [V5.1] Xray 已在 Nginx 之前启动，此处无需再次拉起。
+# 可选组件 Realm | 启用时同时检查下载步骤及定时巡检。
 
 # echo "后台启动realm"
 # nohup /usr/local/bin/realm --token "$REALM_TOKEN" --listen 127.0.0.1:5555 > /dev/null 2>&1 &
 
 echo "前台启动crond保活容器"
-# [V5.1] 用 exec 让前台 crond 接替启动 shell，保留原保活方式。
+# 前台 crond 接替启动 shell，负责执行巡检、保活和探测任务。
 exec crond -f
