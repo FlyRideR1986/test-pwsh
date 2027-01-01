@@ -6,10 +6,12 @@
 # Nginx 在 55555 接收 Koyeb 的 / 路由，HTTP 健康检查使用 /healthz。
 # 两套入口并存。按需在 Koyeb 添加 HTTP 端口，勾选 Public HTTPS access。
 # Nginx 路径       直达路径       容器端口    同一行的两个入口共用认证和分流设置。
-# /xhttp           /fast          33333       普通 XHTTP
-# /xhttp2cf        /fast2cf       33334       普通 XHTTP，按 2cf 规则分流
-# /enc             /fastenc       33335       ENC + Vision
-# /enc2cf          /fastenc2cf    33336       ENC + Vision，按 2cf 规则分流
+# /ngws             /ws            1010        WebSocket
+# /ngws2cf          /ws2cf         2020        WebSocket，2cf 分流
+# /ngxhttp          /xhttp         3030        普通 XHTTP
+# /ngxhttp2cf       /xhttp2cf      4040        普通 XHTTP，2cf 分流
+# /ngenc            /enc           5050        ENC + Vision
+# /ngenc2cf         /enc2cf        6060        ENC + Vision，2cf 分流
 # 直达端口使用 TCP 健康检查。/healthz 仅由 55555 的 Nginx 提供。
 # Cloudflared 可直接连接 /run/xray 下的 Socket，隧道规则单独配置。
 # ============================================================
@@ -28,7 +30,7 @@
 
 # 填写裸域名，脚本分别拼接 cf 出站端口和 HTTPS 保活地址。
 : "${KOYEB_PUBLIC_DOMAIN:?missing KOYEB_PUBLIC_DOMAIN}"
-echo "start_v6 20270101 Alpine | XHTTP TCP 33333-33336 + Unix Socket"
+echo "start_v6 20270101 Alpine | WS + XHTTP TCP 1010/2020/3030/4040/5050/6060 + Unix Socket"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -494,12 +496,12 @@ EOF
                 "outboundTag": "cf"
             },
             {
-                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf","koyeb_xhttp_cf","koyeb_enc_xhttp_cf"],
+                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf","koyeb_ws_cf","koyeb_xhttp_cf","koyeb_enc_xhttp_cf"],
                 "ip": ["geoip:cloudflare"],
                 "balancerTag": "wg_fallback"
             },
             {
-                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf","koyeb_xhttp_cf","koyeb_enc_xhttp_cf"],
+                "inboundTag": ["vless_ws_cf","vless_xhttp_cf","vless_enc_xhttp_cf","koyeb_ws_cf","koyeb_xhttp_cf","koyeb_enc_xhttp_cf"],
                 "balancerTag": "cf_fallback"
             }
         ],
@@ -525,7 +527,7 @@ fi
 # 本地入站 | SOCKS 探测、WebSocket 和 XHTTP
 # ============================================================
 # SOCKS 仅监听回环地址的 10808，供 check_wg_cf.sh 探测使用。
-# WebSocket 使用 11111 和 22222。四条 XHTTP 使用独立的 Unix Socket。
+# 两条 WebSocket 和四条 XHTTP 使用独立的 Unix Socket。
 # Nginx 与 cloudflared 可分别连接同一 Socket，不需要彼此转发。
 # listen 末尾的 ,0660 指定文件权限。Nginx 和隧道配置只填写文件路径。
 # 修改 Socket 名称时，同步检查下方启动巡检、Nginx upstream 和隧道规则。
@@ -551,8 +553,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
         },
         {
             "tag": "vless_ws",
-            "listen": "127.0.0.1",
-            "port": 11111,
+            "listen": "/run/xray/vless_ws.sock,0660",
             "protocol": "vless",
             "settings": {
                 "decryption": "none",
@@ -592,7 +593,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
             "streamSettings": {
                 "network": "ws",
                 "wsSettings": {
-                    "path": "/ws"
+                    "path": "/ngws"
                 }
             },
             "sniffing": {
@@ -603,8 +604,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
         },
         {
             "tag": "vless_ws_cf",
-            "listen": "127.0.0.1",
-            "port": 22222,
+            "listen": "/run/xray/vless_ws_cf.sock,0660",
             "protocol": "vless",
             "settings": {
                 "decryption": "none",
@@ -644,7 +644,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
             "streamSettings": {
                 "network": "ws",
                 "wsSettings": {
-                    "path": "/ws2cf"
+                    "path": "/ngws2cf"
                 }
             },
             "sniffing": {
@@ -683,7 +683,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
             "streamSettings": {
                 "network": "xhttp",
                 "xhttpSettings": {
-                    "path": "/xhttp",
+                    "path": "/ngxhttp",
                     "mode": "auto"
                 }
             },
@@ -723,7 +723,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
             "streamSettings": {
                 "network": "xhttp",
                 "xhttpSettings": {
-                    "path": "/xhttp2cf",
+                    "path": "/ngxhttp2cf",
                     "mode": "auto"
                 }
             },
@@ -764,7 +764,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
             "streamSettings": {
                 "network": "xhttp",
                 "xhttpSettings": {
-                    "path": "/enc",
+                    "path": "/ngenc",
                     "mode": "auto"
                 }
             },
@@ -805,7 +805,7 @@ cat << EOF > /etc/xray/confs/inbounds.json
             "streamSettings": {
                 "network": "xhttp",
                 "xhttpSettings": {
-                    "path": "/enc2cf",
+                    "path": "/ngenc2cf",
                     "mode": "auto"
                 }
             },
@@ -822,11 +822,11 @@ EOF
 # ============================================================
 # Koyeb 直达入站 | 同一套认证配置，两种接入方式
 #
-# Koyeb 只能将 HTTP 路由指向容器的端口，不能连接 Unix Socket。
+# Koyeb 网关从容器外访问，直达入口监听 0.0.0.0。1010 需要允许绑定低端口。
 # 用安装阶段已有的 jq 从同一份配置复制客户端、嗅探及传输设置，
 # 避免后续改 UUID 时遗漏一条线路。只有地址、端口、标签和服务端 path 不同。
 # 分别复制对应入站，保留各自的 UUID、decryption 和 flow。
-# WG 启用时，两个 *_cf 直达标签也加入上方 wg_fallback 和 cf_fallback 规则。
+# WG 启用时，三个 *_cf 直达标签也加入上方 wg_fallback 和 cf_fallback 规则。
 # Koyeb 去掉前缀后，保留的会话 ID、序号等由 Xray 根路径处理。
 # 先写临时文件再替换，防止重定向截断原 JSON。jq 只在安装阶段使用。
 # ============================================================
@@ -839,13 +839,18 @@ jq -e '
             | .tag = $tag
             | .listen = "0.0.0.0"
             | .port = $port
-            | .streamSettings.xhttpSettings.path = "/"
+            | if .streamSettings.network == "ws" then .streamSettings.wsSettings.path = "/"
+              elif .streamSettings.network == "xhttp" then .streamSettings.xhttpSettings.path = "/"
+              else error("unexpected transport: " + $source)
+              end
           end;
     .inbounds += [
-        direct_inbound("vless_xhttp";        "koyeb_xhttp";        33333),
-        direct_inbound("vless_xhttp_cf";     "koyeb_xhttp_cf";     33334),
-        direct_inbound("vless_enc_xhttp";    "koyeb_enc_xhttp";    33335),
-        direct_inbound("vless_enc_xhttp_cf"; "koyeb_enc_xhttp_cf"; 33336)
+        direct_inbound("vless_ws";           "koyeb_ws";           1010),
+        direct_inbound("vless_ws_cf";        "koyeb_ws_cf";        2020),
+        direct_inbound("vless_xhttp";        "koyeb_xhttp";        3030),
+        direct_inbound("vless_xhttp_cf";     "koyeb_xhttp_cf";     4040),
+        direct_inbound("vless_enc_xhttp";    "koyeb_enc_xhttp";    5050),
+        direct_inbound("vless_enc_xhttp_cf"; "koyeb_enc_xhttp_cf"; 6060)
     ]
 ' "$infile" > "$infile.tmp" && mv "$infile.tmp" "$infile" || exit 1
 
@@ -894,10 +899,11 @@ export XRAY_LOCATION_ASSET=/etc/xray/confs
 exec 9>/run/xray-start.lock || exit 1
 flock -x 9 || exit 1
 
-# 检查四条 XHTTP 入口的 Socket 文件类型。
+# 巡检与清理使用同一份清单，只管理这六个入站。
+SOCKET_NAMES="vless_ws vless_ws_cf vless_xhttp vless_xhttp_cf vless_enc_xhttp vless_enc_xhttp_cf"
 # 只检查本地启动条件，不把外网故障当作 Socket 故障。
 sockets_ready() {
-    for socket in vless_xhttp vless_xhttp_cf vless_enc_xhttp vless_enc_xhttp_cf; do
+    for socket in $SOCKET_NAMES; do
         [ -S "/run/xray/$socket.sock" ] || return 1
     done
 }
@@ -947,17 +953,19 @@ if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready;
         exit 1
     fi
 elif pgrep -x xray >/dev/null; then
-    # 进程与四个 Socket 均存在才直接返回，不清理正常连接。
+    # 进程与六个 Socket 均存在才直接返回，不清理正常连接。
     exit 0
 fi
 
 # 仅清理 Xray 专用目录。关闭子进程的 9 号描述符，防止它一直占锁。
-rm -f /run/xray/*.sock || exit 1
+for socket in $SOCKET_NAMES; do
+    rm -f "/run/xray/$socket.sock" || exit 1
+done
 # 启动 Xray
 nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ 9>&- >/var/log/xray/startup.log 2>&1 &
 pid=$!
 # 启动后先等待 2 秒，再逐秒检查，总等待时间约 15 秒。
-# PID 存活且四个 Socket 均创建才返回成功；这不是端到端连通性测试。
+# PID 存活且六个 Socket 均创建才返回成功；这不是端到端连通性测试。
 sleep 2
 i=2
 while kill -0 "$pid" 2>/dev/null; do
@@ -1285,6 +1293,14 @@ events {
 
 http {
     include /etc/nginx/mime.types;
+    # WS 握手升级后独占上游连接，不配置空闲连接池。
+    upstream local_vless_ws {
+        server unix:/run/xray/vless_ws.sock;
+    }
+    upstream local_vless_ws_cf {
+        server unix:/run/xray/vless_ws_cf.sock;
+    }
+
     # 四条 XHTTP 路由各用一个独立连接池，每个池只连接对应的 Socket。
     # 每池最多缓存 32 条空闲连接，活跃请求数不受这个数值限制。此处不写权限后缀。
     upstream local_vless_xhttp {
@@ -1349,7 +1365,7 @@ http {
     }
 
     server {
-        # Nginx 接收 Koyeb 根路由，直达路径由网关交给 Xray 的 33333–33336。
+        # Nginx 接收 Koyeb 根路由，直达路径由网关交给 Xray 对应的 TCP 端口。
         listen 0.0.0.0:55555 default_server;
 
         server_name _;
@@ -1392,9 +1408,9 @@ http {
         # =========================================================
 
         # 普通 WebSocket 入口
-        # /ws -> Xray 127.0.0.1:11111
-        location = /ws {
-            proxy_pass http://127.0.0.1:11111;
+        # /ngws -> Xray /run/xray/vless_ws.sock
+        location = /ngws {
+            proxy_pass http://local_vless_ws;
 
             proxy_http_version 1.1;
 
@@ -1415,9 +1431,9 @@ http {
         }
 
         # 参与 2cf 分流的 WebSocket 入口
-        # /ws2cf -> Xray 127.0.0.1:22222
-        location = /ws2cf {
-            proxy_pass http://127.0.0.1:22222;
+        # /ngws2cf -> Xray /run/xray/vless_ws_cf.sock
+        location = /ngws2cf {
+            proxy_pass http://local_vless_ws_cf;
 
             proxy_http_version 1.1;
 
@@ -1443,22 +1459,22 @@ http {
         # =========================================================
 
         # 注意：
-        # XHTTP 实际请求不只有 /xhttp，
+        # XHTTP 实际请求不只有 /ngxhttp，
         # 还会出现：
         #
-        # /xhttp/<session-id>
-        # /xhttp/<session-id>/<sequence>
+        # /ngxhttp/<session-id>
+        # /ngxhttp/<session-id>/<sequence>
         #
         # 所以不能使用：
         #
-        # location = /xhttp
+        # location = /ngxhttp
         #
-        # 必须匹配 /xhttp 及其所有子路径。
+        # 必须匹配 /ngxhttp 及其所有子路径。
 
         # 普通 XHTTP
-        # /xhttp 通过 Unix Socket 转发至 local_vless_xhttp。
+        # /ngxhttp 通过 Unix Socket 转发至 local_vless_xhttp。
         # 不拼接 URI，保留 session、序号和查询参数。
-        location ~ ^/xhttp(?:/|$) {
+        location ~ ^/ngxhttp(?:/|$) {
             proxy_pass http://local_vless_xhttp;
             # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
@@ -1490,9 +1506,9 @@ http {
         }
 
         # 普通 XHTTP，参与 2cf 分流
-        # /xhttp2cf 通过 Unix Socket 转发至 local_vless_xhttp_cf。
+        # /ngxhttp2cf 通过 Unix Socket 转发至 local_vless_xhttp_cf。
         # 不拼接 URI，保留 session、序号和查询参数。
-        location ~ ^/xhttp2cf(?:/|$) {
+        location ~ ^/ngxhttp2cf(?:/|$) {
             proxy_pass http://local_vless_xhttp_cf;
             # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
@@ -1521,9 +1537,9 @@ http {
         }
 
         # ENC + Vision
-        # /enc 通过 Unix Socket 转发至 local_vless_enc_xhttp。
+        # /ngenc 通过 Unix Socket 转发至 local_vless_enc_xhttp。
         # 不拼接 URI，保留 session、序号和查询参数。
-        location ~ ^/enc(?:/|$) {
+        location ~ ^/ngenc(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp;
             # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
@@ -1555,9 +1571,9 @@ http {
         }
 
         # ENC + Vision，参与 2cf 分流
-        # /enc2cf 通过 Unix Socket 转发至 local_vless_enc_xhttp_cf。
+        # /ngenc2cf 通过 Unix Socket 转发至 local_vless_enc_xhttp_cf。
         # 不拼接 URI，保留 session、序号和查询参数。
-        location ~ ^/enc2cf(?:/|$) {
+        location ~ ^/ngenc2cf(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp_cf;
             # 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
             proxy_buffer_size 64k;
@@ -1724,7 +1740,7 @@ rm -f /tmp/wg_cf_last_restart
 rm -f /tmp/wg-cf-body.*
 rm -f /tmp/wg-cf-error.*
 
-# 先确认 Xray 进程和四个 Socket 就绪，再启动 Nginx 提供 /healthz。
+# 先确认 Xray 进程和六个 Socket 就绪，再启动 Nginx 提供 /healthz。
 # 如果 Nginx 启动失败则退出，避免只剩 cron 在运行。
 echo "后台启动xray"
 /usr/local/bin/start_xray.sh || exit 1
