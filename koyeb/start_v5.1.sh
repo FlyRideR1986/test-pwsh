@@ -1208,22 +1208,22 @@ events {
 http {
     include /etc/nginx/mime.types;
     # [V5.1] 原先四个 location 直接连本地 TCP。各自使用独立连接池，避免混用入口。
-    # 每池最多缓存 8 条空闲连接，活跃请求数不受这个数值限制。此处不写权限后缀。
+    # 每池最多缓存 32 条空闲连接，活跃请求数不受这个数值限制。此处不写权限后缀。
     upstream local_vless_xhttp {
         server unix:/run/xray/vless_xhttp.sock;
-        keepalive 16;
+        keepalive 32;
     }
     upstream local_vless_xhttp_cf {
         server unix:/run/xray/vless_xhttp_cf.sock;
-        keepalive 16;
+        keepalive 32;
     }
     upstream local_vless_enc_xhttp {
         server unix:/run/xray/vless_enc_xhttp.sock;
-        keepalive 16;
+        keepalive 32;
     }
     upstream local_vless_enc_xhttp_cf {
         server unix:/run/xray/vless_enc_xhttp_cf.sock;
-        keepalive 16;
+        keepalive 32;
     }
     default_type application/octet-stream;
 
@@ -1382,9 +1382,9 @@ http {
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/xhttp(?:/|$) {
             proxy_pass http://local_vless_xhttp;
-            # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 32k;
-            proxy_buffers 8 16k;
+            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            proxy_buffer_size 64k;
+            proxy_buffers 8 32k;
 
             proxy_http_version 1.1;
 
@@ -1416,9 +1416,9 @@ http {
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/xhttp2cf(?:/|$) {
             proxy_pass http://local_vless_xhttp_cf;
-            # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 32k;
-            proxy_buffers 8 16k;
+            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            proxy_buffer_size 64k;
+            proxy_buffers 8 32k;
 
             proxy_http_version 1.1;
 
@@ -1447,9 +1447,9 @@ http {
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/enc(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp;
-            # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 32k;
-            proxy_buffers 8 16k;
+            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            proxy_buffer_size 64k;
+            proxy_buffers 8 32k;
 
             proxy_http_version 1.1;
 
@@ -1481,9 +1481,9 @@ http {
         # 不拼接 URI，保留 session、序号和查询参数。
         location ~ ^/enc2cf(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp_cf;
-            # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 32k;
-            proxy_buffers 8 16k;
+            # [V5.1] 关闭缓冲时单次最多读取 64k，以减少大流量转发时的读取次数。同步设置缓冲组以通过 Nginx 大小校验。
+            proxy_buffer_size 64k;
+            proxy_buffers 8 32k;
 
             proxy_http_version 1.1;
 
