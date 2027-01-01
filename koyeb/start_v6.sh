@@ -908,10 +908,10 @@ sockets_ready() {
 }
 
 # 巡检发现进程存在但 Socket 缺失时，在锁内重启 Xray。
-if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready; }; then
-    # pgrep -x 匹配进程名。先发 TERM，等待超时后再强制结束。
+if [ "${1:-}" = restart ] || { pgrep -x "/usr/local/bin/xray" >/dev/null 2>&1 && ! sockets_ready; }; then
+    # BusyBox pgrep -x 按启动时的绝对路径匹配 Xray。先发 TERM，等待超时后再强制结束。
     # 获取 Xray PID
-    XRAY_PIDS=$(pgrep -x xray 2>/dev/null || true)
+    XRAY_PIDS=$(pgrep -x "/usr/local/bin/xray" 2>/dev/null || true)
 
     # 优雅停止
     if [ -n "$XRAY_PIDS" ]; then
@@ -925,7 +925,7 @@ if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready;
 
         while [ "$i" -lt 10 ]; do
 
-            if ! pgrep -x xray >/dev/null 2>&1; then
+            if ! pgrep -x "/usr/local/bin/xray" >/dev/null 2>&1; then
                 break
             fi
 
@@ -934,7 +934,7 @@ if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready;
         done
 
         # 仍未退出才强制结束
-        XRAY_PIDS=$(pgrep -x xray 2>/dev/null || true)
+        XRAY_PIDS=$(pgrep -x "/usr/local/bin/xray" 2>/dev/null || true)
 
         if [ -n "$XRAY_PIDS" ]; then
 
@@ -947,11 +947,11 @@ if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready;
     fi
 
     # 确认旧进程已经退出
-    if pgrep -x xray >/dev/null 2>&1; then
+    if pgrep -x "/usr/local/bin/xray" >/dev/null 2>&1; then
         echo "RESTART_FAILED old Xray process still exists" >&2
         exit 1
     fi
-elif pgrep -x xray >/dev/null; then
+elif pgrep -x "/usr/local/bin/xray" >/dev/null; then
     # 进程与六个 Socket 均存在才直接返回，不清理正常连接。
     exit 0
 fi
@@ -1707,8 +1707,8 @@ cat << EOF > /etc/crontabs/root
 # 锚定 master 进程命令行开头，避免把正在执行本条命令的 shell 当作 Nginx。
 */10 * * * * pgrep -f "^nginx: master process" > /dev/null || /usr/sbin/nginx -c /etc/nginx/nginx.conf
 
-# 每十分钟按进程名检查 cloudflared，缺失时使用 IPv4 和 HTTP/2 重连。
-*/10 * * * * pgrep -x cloudflared > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol http2 --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
+# 每十分钟按启动时的绝对路径检查 cloudflared，缺失时使用 IPv4 和 HTTP/2 重连。
+*/10 * * * * pgrep -x "/usr/local/bin/cloudflared" > /dev/null || nohup /usr/local/bin/cloudflared tunnel --edge-ip-version 4 --protocol http2 --loglevel fatal run --token "$CLOUDFLARED_TOKEN" > /dev/null 2>&1 &
 
 # 十分钟一次的补启动交给统一脚本，和 WG 重启互斥。
 */10 * * * * /usr/local/bin/start_xray.sh
