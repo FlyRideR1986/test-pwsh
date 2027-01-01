@@ -14,7 +14,7 @@
 
 # [V5.1] CF 出站和保活地址都依赖这个域名，缺失时在下载前报错。启动日志标明版本。
 : "${KOYEB_PUBLIC_DOMAIN:?missing KOYEB_PUBLIC_DOMAIN}"
-echo "start_v5.1 20270101 Alpine | XHTTP Unix Socket"
+echo "start_v5.1-fixed 20270101 Alpine | XHTTP Unix Socket"
 
 # ============================================================
 # [网络性能优化] Go 并行度
@@ -138,7 +138,8 @@ gen_keys() {
 }
 
 register_warp() {
-    tmp_json=$(mktemp)
+    # [V5.1-fix] 临时文件创建失败也进入 Direct 回退。
+    tmp_json=$(mktemp) || return 1
     trap 'rm -f "$tmp_json"' EXIT INT TERM
 
     payload=$(
@@ -172,16 +173,22 @@ register_warp() {
 }
 
 make_reserved() {
-    client_id=$(jq -r '.config.client_id' "$tmp_json")
-
-    reserved_hex=$(printf '%s' "$client_id" | base64 -d | od -An -tx1 -v | tr -d ' \n') \
-        || err 'failed to decode client_id as hex'
-
-    reserved_dec_csv=$(printf '%s' "$client_id" | base64 -d | od -An -tu1 -v | tr -s ' ' '\n' | awk 'NF { printf "%s%s", sep, $1; sep=", " }') \
-        || err 'failed to decode client_id as decimal bytes'
-
-    [ -n "$reserved_hex" ] || err 'empty reserved_hex decoded from client_id'
-    [ -n "$reserved_dec_csv" ] || err 'empty reserved_dec decoded from client_id'
+    # [V5.1-fix] Xray 要求 WARP Reserved 恰好为 3 字节。
+    # 先独立检查 base64 的退出状态，不能让管道末尾的 od/awk 掩盖解码失败。
+    # 二进制数据写入临时文件，避免 shell 变量丢失 NUL 字节。
+    client_id=$(jq -er '.config.client_id | select(type == "string" and length > 0)' "$tmp_json") || return 1
+    reserved_file=$(mktemp) || return 1
+    if ! printf '%s' "$client_id" | base64 -d > "$reserved_file" 2> /dev/null; then
+        rm -f "$reserved_file"
+        return 1
+    fi
+    if [ "$(wc -c < "$reserved_file" | tr -d ' ')" != 3 ]; then
+        rm -f "$reserved_file"
+        return 1
+    fi
+    reserved=$(od -An -tu1 -v "$reserved_file" | awk 'NF { for (i=1; i<=NF; i++) { printf "%s%s", sep, $i; sep=", " } }')
+    rm -f "$reserved_file"
+    [ -n "$reserved" ]
 }
 
 assign_warp_vars() {
@@ -214,21 +221,7 @@ assign_warp_vars() {
         | join(", ")
     ')
 
-    reserved_str=$(jq -r '.config.client_id // empty' "$tmp_json")
-
-    reserved=$(
-        printf '%s' "$reserved_str" \
-            | base64 -d 2> /dev/null \
-            | od -An -tu1 -v \
-            | awk '
-            NF {
-                for (i = 1; i <= NF; i++) {
-                    printf "%s%s", sep, $i
-                    sep = ", "
-                }
-            }
-        '
-    )
+    # [V5.1-fix] 直接使用 make_reserved 已校验的结果，不再重复解码。
 
     mtu="$MTU"
 
@@ -238,12 +231,17 @@ main() {
     check_deps
     gen_keys
 
-    if register_warp; then
-        make_reserved
+    # [V5.1-fix] 注册与 Reserved 校验均成功才启用 WG。
+    # 显式清空 reserved，确保下面原有的 Direct 分支被选中。
+    reserved=""
+    if register_warp && make_reserved; then
         assign_warp_vars
     else
-        echo "WARP registration failed, falling back to direct" >&2
+        reserved=""
+        echo "WARP registration or Reserved validation failed, falling back to direct" >&2
     fi
+    # 注册响应含密钥等信息，使用结束即删除，不等容器退出。
+    [ -z "${tmp_json:-}" ] || rm -f "$tmp_json"
 }
 
 # 增加 WG 注册状态变量
@@ -817,7 +815,17 @@ export XRAY_LOCATION_ASSET=/etc/xray/confs
 # [V5.1] 持锁到启动检查完成，避免两个任务同时删除对方的 Socket。
 exec 9>/run/xray-start.lock || exit 1
 flock -x 9 || exit 1
-if [ "${1:-}" = restart ]; then
+
+# [V5.1-fix] 检查四条 XHTTP 入口的 Socket 文件类型。
+# 只检查本地启动条件，不把外网故障当作 Socket 故障。
+sockets_ready() {
+    for socket in vless_xhttp vless_xhttp_cf vless_enc_xhttp vless_enc_xhttp_cf; do
+        [ -S "/run/xray/$socket.sock" ] || return 1
+    done
+}
+
+# [V5.1-fix] 巡检发现进程存在但 Socket 缺失时，走原有加锁重启流程。
+if [ "${1:-}" = restart ] || { pgrep -x xray >/dev/null 2>&1 && ! sockets_ready; }; then
     # [V5.1] 以下沿用 V5 的停止顺序。pgrep -x 匹配进程名，不能填写完整路径。
     # 获取 Xray PID
     XRAY_PIDS=$(pgrep -x xray 2>/dev/null || true)
@@ -861,7 +869,7 @@ if [ "${1:-}" = restart ]; then
         exit 1
     fi
 elif pgrep -x xray >/dev/null; then
-    # [V5.1] 日常巡检发现进程仍在时直接返回，绝不清理正在使用的 Socket。
+    # [V5.1-fix] 进程与四个 Socket 均存在才直接返回，不清理正常连接。
     exit 0
 fi
 
@@ -870,9 +878,22 @@ rm -f /run/xray/*.sock || exit 1
 # 启动 Xray
 nohup /usr/local/bin/xray run -confdir /etc/xray/confs/ 9>&- >/var/log/xray/startup.log 2>&1 &
 pid=$!
+# [V5.1-fix] 保留原来的 2 秒观察期，低 CPU 配额下最多等待 15 秒。
+# PID 存活且四个 Socket 均创建才返回成功；这不是端到端连通性测试。
 sleep 2
-# [V5.1] 检查刚启动的 PID。进程存活不等于外部网络可达，后者由 WG 探测负责。
-kill -0 "$pid" 2>/dev/null || { echo "Xray 启动失败，请查看 /var/log/xray/startup.log" >&2; exit 1; }
+i=2
+while kill -0 "$pid" 2>/dev/null; do
+    if sockets_ready; then
+        exit 0
+    fi
+    [ "$i" -lt 15 ] || break
+    sleep 1
+    i=$((i + 1))
+done
+echo "Xray 启动失败或 Socket 未就绪，请查看 /var/log/xray/startup.log" >&2
+# 防止失败的启动留下后台进程；下一次巡检可重新启动。
+kill -TERM "$pid" 2>/dev/null || true
+exit 1
 XRAY_START_EOF
 chmod 700 /usr/local/bin/start_xray.sh || exit 1
 
