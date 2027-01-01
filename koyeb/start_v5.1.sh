@@ -1211,19 +1211,19 @@ http {
     # 每池最多缓存 8 条空闲连接，活跃请求数不受这个数值限制。此处不写权限后缀。
     upstream local_vless_xhttp {
         server unix:/run/xray/vless_xhttp.sock;
-        keepalive 8;
+        keepalive 16;
     }
     upstream local_vless_xhttp_cf {
         server unix:/run/xray/vless_xhttp_cf.sock;
-        keepalive 8;
+        keepalive 16;
     }
     upstream local_vless_enc_xhttp {
         server unix:/run/xray/vless_enc_xhttp.sock;
-        keepalive 8;
+        keepalive 16;
     }
     upstream local_vless_enc_xhttp_cf {
         server unix:/run/xray/vless_enc_xhttp_cf.sock;
-        keepalive 8;
+        keepalive 16;
     }
     default_type application/octet-stream;
 
@@ -1383,7 +1383,7 @@ http {
         location ~ ^/xhttp(?:/|$) {
             proxy_pass http://local_vless_xhttp;
             # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 16k;
+            proxy_buffer_size 32k;
             proxy_buffers 8 16k;
 
             proxy_http_version 1.1;
@@ -1417,7 +1417,7 @@ http {
         location ~ ^/xhttp2cf(?:/|$) {
             proxy_pass http://local_vless_xhttp_cf;
             # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 16k;
+            proxy_buffer_size 32k;
             proxy_buffers 8 16k;
 
             proxy_http_version 1.1;
@@ -1448,7 +1448,7 @@ http {
         location ~ ^/enc(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp;
             # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 16k;
+            proxy_buffer_size 32k;
             proxy_buffers 8 16k;
 
             proxy_http_version 1.1;
@@ -1482,7 +1482,7 @@ http {
         location ~ ^/enc2cf(?:/|$) {
             proxy_pass http://local_vless_enc_xhttp_cf;
             # [V5.1] 关闭缓冲时单次最多读取 16k。同步设置缓冲组以通过 Nginx 大小校验。
-            proxy_buffer_size 16k;
+            proxy_buffer_size 32k;
             proxy_buffers 8 16k;
 
             proxy_http_version 1.1;
