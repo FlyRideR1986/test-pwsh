@@ -1627,9 +1627,11 @@ cat << EOF > /etc/crontabs/root
 EOF
 
 # WARP WG 连通性检测，每2分钟一次
-if [ "$WG_ENABLED" = "1" ]; then
-    echo "2-59/2 * * * * /usr/local/bin/check_wg_cf.sh" >> /etc/crontabs/root
-fi
+# [V5.1] 暂停外部 WG 探测及其故障重启，保留 Xray 内置探测和出站回退。
+# 恢复时取消下方三行的注释并重新部署。仅 WG_ENABLED=1 时写入定时任务。
+# if [ "$WG_ENABLED" = "1" ]; then
+#     echo "2-59/2 * * * * /usr/local/bin/check_wg_cf.sh" >> /etc/crontabs/root
+# fi
 
 # ========== 启动
 # 清理
